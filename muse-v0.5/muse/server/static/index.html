@@ -397,7 +397,7 @@ body.has-cur #bar{display:grid}
 .bc{display:flex;align-items:center;gap:2px}
 .bc button.ico{width:38px;height:38px}
 #pp{width:46px;height:46px;color:#fff}#pp .i{width:28px;height:28px}
-#bMode.on,#bShuf.on{color:var(--accent)}
+#bMode.on,#bShuf.on,#bar #bMode.on,#bar #bShuf.on{color:var(--on,#07131d)!important;background:var(--accent)!important;border-radius:50%;box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 45%,transparent)}   /* bật = nền màu nhấn + icon tối (trước chỉ đổi màu icon, khó thấy) */
 .bm{display:flex;min-width:0;align-items:center;gap:12px;min-width:0}
 .bm img{width:40px;height:40px;border-radius:0;object-fit:cover;background:#ffffff0d;flex:none}
 .bt{flex:1;min-width:0}
@@ -1140,7 +1140,7 @@ body.dl-det.dd-menu #side{display:flex!important;flex-direction:column;position:
 .dd-now b{font-weight:700;color:#fff;flex:none;max-width:45%;overflow:hidden;text-overflow:ellipsis}.dd-now span{overflow:hidden;text-overflow:ellipsis}
 .dd-ctl{grid-area:ctl;display:flex;align-items:center;gap:6px}
 .dd-ctl button{background:#e8edf1e6;border:0;color:color-mix(in srgb,var(--ddc) 55%,#000);width:30px;height:30px;border-radius:50%;cursor:pointer;display:grid;place-items:center;padding:0;box-shadow:0 1px 3px #0005}
-.dd-ctl button:hover{background:#fff}.dd-ctl button.on{background:#fff;box-shadow:0 0 0 2px #ffffff88}
+.dd-ctl button:hover{background:#fff}.dd-ctl button.on{background:#10131a;color:#fff;box-shadow:0 0 0 2px #fff}
 .dd-ctl button svg{width:14px;height:14px}
 .dd-vol{display:flex;align-items:center;gap:6px}
 .dd-vol .vol{width:0;opacity:0;margin:0;transition:width .2s,opacity .2s;accent-color:#fff}
@@ -4504,7 +4504,7 @@ $('#main').addEventListener('click',e=>{
   const en=e.target.closest('[data-ent]');
   if(en){ const l=lists[en.dataset.ent], x=l&&l[+en.dataset.i]; if(x) go('ybrowse',x); return; }
   const jb=e.target.closest('[data-jb]');
-  if(jb){ const x=jumpGet()[+jb.dataset.jb]; if(x) playList(x.tr.slice(),Math.min(x.i||0,x.tr.length-1),x.n); return; }
+  if(jb){ let nm=''; try{ nm=decodeURIComponent(jb.dataset.jb); }catch{ nm=jb.dataset.jb; } const x=jumpGet().find(y=>y.n===nm); if(x) playList(x.tr.slice(),Math.min(x.i||0,x.tr.length-1),x.n); return; }
   const hp=e.target.closest('[data-hp]');
   if(hp){ const l=lists[hp.dataset.hp]; if(l&&l.length) playList(hp.dataset.sh==='1'?shuffled(l):l,0,lnames[hp.dataset.hp]); return; }
   const hd=e.target.closest('[data-hd]');
@@ -5053,7 +5053,7 @@ const pages={
         if(J.length&&box){
           const cards=J.map((x,i)=>{ const cur_=x.tr[Math.min(x.i||0,x.tr.length-1)];
             const cvr=(x.cov&&x.cov.length>=4)?collage(x.cov.map(image=>({image}))):collage([{image:(x.cov&&x.cov[0])||(cur_&&cur_.image)||''}]);
-            return `<div class="card" data-jb="${i}" tabindex="0"><div class="cvw">${cvr}<button class="pl" title="Phát">${ic('play','fill')}</button></div><div class="ct">${esc(x.n)}</div><div class="ca">${esc('Tiếp tục: '+(cur_?cur_.title:''))}</div></div>`; }).join('');
+            return `<div class="card" data-jb="${esc(encodeURIComponent(x.n))}" tabindex="0"><div class="cvw">${cvr}<button class="pl" title="Phát">${ic('play','fill')}</button></div><div class="ct">${esc(x.n)}</div><div class="ca">${esc('Tiếp tục: '+(cur_?cur_.title:''))}</div></div>`; }).join('');
           box.innerHTML=`<section class="sec" style="margin-top:6px"><div class="sh"><div><h3>Tiếp tục nghe</h3></div><div class="shr"><button class="nv" data-nv="-1">${ic('chev','flip sm')}</button><button class="nv" data-nv="1">${ic('chev','sm')}</button></div></div><div class="grid">${cards}</div></section>`;
         } }catch{}
       try{ const names=(taste.artsAll||[]).map(a=>a.n).filter(goodArtist).slice(0,14), box=$('#fa');
@@ -5571,7 +5571,7 @@ async function retryNet(p,arg,keep,btn){
   if(retrying) return; retrying=true;
   const old=btn?btn.textContent:''; if(btn){ btn.disabled=true; btn.textContent='Đang kết nối…'; }
   let ok=false; try{ ok=await netProbe(); }finally{ retrying=false; if(btn){ btn.disabled=false; btn.textContent=old||'Thử lại'; } }
-  if(!ok){ netDown=true; notify('Vẫn chưa có mạng, hãy thử lại sau'); return; }
+  if(!ok){ netDown=true; return; }
   if(bootedOffline&&!playing){ location.reload(); return; }
   netBack();
 }
@@ -7067,7 +7067,7 @@ async function dlRun(it){
     } else { it.name=''; }
     it.offOnly=false;
     it.status='done'; it.size=blob.size; it.fmt=ext; it.at=Date.now(); it.pct=100;
-    if(!it.quiet) notify('Đã tải xong: '+(t.title||'')+(it.where?' · lưu trong '+it.where:'')); return true;
+    if(!it.quiet) notify('Đã tải xong: '+(t.title||'')); return true;
   }catch(e){
     it.status='error'; it.err=String(e&&e.message||e).slice(0,400);
     if(!it.quiet) notify('Không tải được: '+it.err); return false;
