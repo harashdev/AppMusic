@@ -7863,6 +7863,14 @@ async function start(u,offlineBoot,resume){
   /* Khung xem trước banner = đúng 2:1 như thẻ hồ sơ + thanh Căn chỉnh (trước đây trải ngang toàn màn hình ~3:1 nên lộ vùng ảnh khác thẻ) */
   .pe-left{width:100%;max-width:720px;margin-left:auto;margin-right:auto;justify-self:center}
   .pe-hero{height:auto!important;aspect-ratio:2/1;min-height:260px}
+  /* Điện thoại / Android (màn hẹp): aspect-ratio 2:1 + min-height 260px bị trình duyệt đổi thành min-width 520px → banner rộng hơn màn hình, bị lệch + tràn sang phải.
+     Ở màn hẹp bỏ tỉ lệ, đặt chiều cao cố định và ép đúng bằng bề rộng khung. */
+  @media(max-width:700px){
+    .pe,.pe-left{min-width:0;max-width:100%;box-sizing:border-box}
+    .pe-hero{aspect-ratio:auto!important;min-height:0!important;height:260px!important;width:100%;max-width:100%;min-width:0;box-sizing:border-box}
+    .pe-hd{left:14px;right:14px}
+    .pe-top{right:10px}
+  }
   `;
   document.head.appendChild(st);
   const _pc=profileCard;
