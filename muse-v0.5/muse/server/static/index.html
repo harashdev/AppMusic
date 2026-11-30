@@ -6136,7 +6136,7 @@ function unplayMark(t){
   const qi0=queue.indexOf(cur); // bỏ khỏi hàng đợi hiện tại (giữ đúng vị trí đang phát)
   for(let i=queue.length-1;i>=0;i--) if(queue[i]!==t&&key(queue[i])===key(t)){ queue.splice(i,1); if(i<qi) qi--; }
   void qi0; hideUnplay();
-  const n=Object.keys(unplay).length; notify('Đã ẩn “'+(t.title||'bài này')+'” vì không phát được (đang ẩn '+n+' bài, tự hiện lại sau 12 giờ)');
+  /* Đã bỏ thông báo "Đã ẩn … vì không phát được": vẫn ẩn bài như cũ nhưng không hiện popup nữa. */
 }
 try{ new MutationObserver(unplayHideSoon).observe(document.getElementById('main'),{childList:true,subtree:true}); }catch{}
 function failSkip(t){
