@@ -1068,6 +1068,7 @@ img[src*="ytimg.com"],img[src*="googleusercontent.com"],img[src*="ggpht.com"],im
 
 /* ===== PC: màn hình "Chi tiết" khi phát từ Tải xuống (kiểu foobar2000) ===== */
 body.dl-det #bar,body.dl-det #side,body.dl-det #top,body.dl-det #np{display:none!important}
+html.android .dd-nav [data-dd="max"]{display:none}   /* Android đã toàn màn hình sẵn */
 body.dl-det #app{display:block;height:100vh;padding:0;gap:0}
 body.dl-det #center{border-radius:0;height:100vh}
 body.dl-det #main{padding:0!important;overflow:hidden}
@@ -7135,7 +7136,7 @@ function dlDetSetTab(dd,tab){
   dd.querySelectorAll('.dd-nav .tabs [data-dd="det"],.dd-nav .tabs [data-dd="lyr"]').forEach(b=>b.classList.toggle('on',b.dataset.dd===tab));
   if(tab==='lyr') dlDetLyrics().then(dlDetHi);
 }
-const dlDetOk=()=>!window.ANDROID_APP&&!window.UI_PC;
+const dlDetOk=()=>!window.ANDROID_APP||window.UI_PC;   /* PC thật + Android bật 'Giao diện máy tính' đều dùng màn hình Chi tiết; chỉ giao diện điện thoại mới không */
 function dlDetStats(t){
   const L=listenGet(), P=playsAll()[key(t)]||{};
   const last=P.last||P.t||0, n=P.n||0;
