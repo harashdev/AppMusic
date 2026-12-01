@@ -4504,7 +4504,24 @@ $('#main').addEventListener('click',e=>{
   const en=e.target.closest('[data-ent]');
   if(en){ const l=lists[en.dataset.ent], x=l&&l[+en.dataset.i]; if(x) go('ybrowse',x); return; }
   const jb=e.target.closest('[data-jb]');
-  if(jb){ let nm=''; try{ nm=decodeURIComponent(jb.dataset.jb); }catch{ nm=jb.dataset.jb; } const x=jumpGet().find(y=>y.n===nm); if(x) playList(x.tr.slice(),Math.min(x.i||0,x.tr.length-1),x.n); return; }
+  if(jb){ let nm=''; try{ nm=decodeURIComponent(jb.dataset.jb); }catch{ nm=jb.dataset.jb; } const x=jumpGet().find(y=>y.n===nm);
+    if(x){
+      // Bấm vào 1 ô trong ảnh ghép 4 ô (không phải nút Phát) → chỉ phát đúng bài của ô đó
+      const im=e.target.closest('.collage img'), cl=im&&im.parentElement;
+      if(im&&cl&&!e.target.closest('.pl')&&x.cov&&x.cov.length>=4){
+        const k=[...cl.children].indexOf(im);
+        const tk=(x.c4&&x.c4[k])||x.tr.find(t=>t.image===x.cov[k]);
+        if(tk){
+          const j=x.tr.findIndex(t=>key(t)===key(tk));
+          if(j>=0) playList(x.tr.slice(),j,x.n);
+          else if(x.c4&&x.c4.length) playList(x.c4.slice(),Math.max(0,k),x.n);
+          else playList([tk],0,x.n);
+          return;
+        }
+      }
+      playList(x.tr.slice(),Math.min(x.i||0,x.tr.length-1),x.n);
+    }
+    return; }
   const hp=e.target.closest('[data-hp]');
   if(hp){ const l=lists[hp.dataset.hp]; if(l&&l.length) playList(hp.dataset.sh==='1'?shuffled(l):l,0,lnames[hp.dataset.hp]); return; }
   const hd=e.target.closest('[data-hd]');
@@ -6517,8 +6534,8 @@ const jumpGet=()=>{ try{ const a=JSON.parse(LS.get(jumpKey(),'[]')); return Arra
 function noteJump(){
   if(!qname||!queue.length||qi<0||qi>=queue.length) return;
   const from=Math.max(0,qi-4), tr=queue.slice(from,from+40).map(slim), i=qi-from;
-  const cov=queue.map(t=>t.image).filter(Boolean).slice(0,4);
-  const a=jumpGet().filter(x=>x.n!==qname); a.unshift({n:qname,tr,i,cov,t:Date.now()});
+  const c4=queue.filter(t=>t&&t.image).slice(0,4).map(slim), cov=c4.map(t=>t.image); // c4 = đúng 4 bài làm 4 ô ảnh bìa, để bấm từng ô phát đúng bài của ô đó
+  const a=jumpGet().filter(x=>x.n!==qname); a.unshift({n:qname,tr,i,cov,c4,t:Date.now()});
   LS.set(jumpKey(),JSON.stringify(a.slice(0,JUMP_MAX))); syncDirty('jump');
 }
 function userPlay0(t){ setTimeout(()=>{ try{ syncVid(); const n=queue&&queue[qi+1]; if(n&&n.src==='yt'&&!n.fromVid&&(n.alb||!isWide(n))) albFind(n).catch(()=>{}); }catch{} },0); const prev=cur, auto=autoAdv; autoAdv=false; tasteCache=null;
