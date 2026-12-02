@@ -64,39 +64,67 @@ class MainActivity : ComponentActivity() {
         fileCb = null
     }
 
+    // ---- Tự cập nhật giao diện (giống PC: PC luôn lấy giao diện mới nhất từ server) ----
+    // Giao diện = 1 file index.html. APK mang theo bản lúc build (assets/shell.html); khi mở app, app tải bản mới trên server,
+    // GHI ĐÈ vào filesDir/shell.html rồi nạp lại. Bản trong filesDir chỉ được dùng nếu mới hơn APK (cài APK mới thì bản cũ bị bỏ).
     private val shellFile by lazy { File(filesDir, "shell.html") }
-    private var lastShellFetch = 0L
+    private var lastShellCheck = 0L
+    private var shownHash = ""          // hash của giao diện đang hiển thị
+    @Volatile private var pendingShell = false // đã tải xong bản mới nhưng chưa nạp (đang nghe nhạc)
 
-    private fun cacheShell() {
+    private fun sha(b: ByteArray) = java.security.MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
+
+    private fun apkUpdatedAt(): Long = try {
+        packageManager.getPackageInfo(packageName, 0).lastUpdateTime
+    } catch (e: Exception) { 0L }
+
+    // Bản cache hợp lệ = có file, và được ghi SAU lần cài APK gần nhất.
+    private fun cachedShellOrNull(): String? = try {
+        if (shellFile.exists() && shellFile.lastModified() > apkUpdatedAt()) shellFile.readText(Charsets.UTF_8) else null
+    } catch (e: Exception) { null }
+
+    private fun cacheShell(force: Boolean = false) {
         val now = System.currentTimeMillis()
-        if (now - lastShellFetch < 6 * 3600_000L && shellFile.exists()) return
+        if (!force && now - lastShellCheck < 30 * 60_000L) return
         val base = serverUrl()
         if (base.isBlank()) return
-        lastShellFetch = now
+        lastShellCheck = now
         thread(name = "muse-shell") {
             try {
                 val c = URL("$base/").openConnection() as HttpURLConnection
-                c.connectTimeout = 8000; c.readTimeout = 8000
+                c.connectTimeout = 10000; c.readTimeout = 25000 // Render free có thể đang ngủ
+                c.useCaches = false
                 c.setRequestProperty("Accept", "text/html")
+                c.setRequestProperty("Cache-Control", "no-cache")
                 if (c.responseCode == 200) {
-                    val html = c.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                    if (html.contains("<title>BBeat")) shellFile.writeText(html, Charsets.UTF_8)
+                    val bytes = c.inputStream.use { it.readBytes() }
+                    val html = String(bytes, Charsets.UTF_8)
+                    // Chặn trang chờ/trang lỗi: giao diện thật rất lớn và có tiêu đề BBeat.
+                    if (bytes.size > 100_000 && html.contains("<title>BBeat")) {
+                        val h = sha(bytes)
+                        if (h != shownHash) {
+                            val tmp = File(filesDir, "shell.html.tmp")
+                            tmp.writeBytes(bytes)
+                            if (!tmp.renameTo(shellFile)) { shellFile.delete(); tmp.renameTo(shellFile) } // ghi đè bản cũ
+                            pendingShell = true
+                            runOnUiThread { applyShellIfIdle() }
+                        }
+                    }
                 }
                 c.disconnect()
-            } catch (e: Exception) { lastShellFetch = 0L /* thử lại lần sau */ }
+            } catch (e: Exception) { lastShellCheck = 0L /* thử lại lần sau */ }
         }
     }
 
-    private fun loadCachedShell(): Boolean {
-        if (!shellFile.exists()) return false
-        return try {
-            val base = serverUrl() + "/"
-            errorBox.visibility = View.GONE
-            web.visibility = View.VISIBLE
-            web.loadDataWithBaseURL(base, shellFile.readText(Charsets.UTF_8), "text/html", "UTF-8", base)
-            true
-        } catch (e: Exception) { false }
+    // Nạp bản mới ngay nếu không làm gián đoạn nhạc; đang nghe thì để lần mở/quay lại app sau.
+    private fun applyShellIfIdle() {
+        if (!pendingShell || isFinishing || isDestroyed) return
+        if (Playback.hasTrack || Playback.playing) return
+        pendingShell = false
+        loadEmbedded()
     }
+
+    private fun loadCachedShell(): Boolean = cachedShellOrNull() != null && loadEmbedded()
 
     private fun serverUrl(): String =
         (prefs.getString("server", "")?.takeIf { it.isNotBlank() } ?: BuildConfig.MUSE_URL).trim().trimEnd('/')
@@ -142,6 +170,7 @@ class MainActivity : ComponentActivity() {
 
         Deeplink.userFrom(intent)?.let { Deeplink.pending = it } // mở app từ link thẻ: web lấy tên này sau khi vào app
         loadServer()
+        cacheShell(force = true) // mở app là kiểm tra giao diện mới trên server
     }
 
     // App đang chạy mà bấm link thẻ: hiện thẻ ngay.
@@ -310,9 +339,12 @@ class MainActivity : ComponentActivity() {
         root.postDelayed(autoRetry, 4000)
     }
 
-    // Giao diện nằm sẵn trong APK: mở app là hiện ngay, không cần chờ server. Gọi API vẫn đi tới server vì baseURL là địa chỉ server.
+    // Giao diện hiện ngay, không cần chờ server: ưu tiên bản đã tải về (mới hơn APK), không có thì dùng bản nhúng sẵn trong APK.
+    // Gọi API vẫn đi tới server vì baseURL là địa chỉ server.
     private fun loadEmbedded(): Boolean = try {
-        val html = assets.open("shell.html").bufferedReader(Charsets.UTF_8).use { it.readText() }
+        val html = cachedShellOrNull()
+            ?: assets.open("shell.html").bufferedReader(Charsets.UTF_8).use { it.readText() }
+        shownHash = sha(html.toByteArray(Charsets.UTF_8))
         val base = serverUrl() + "/"
         errorBox.visibility = View.GONE
         web.visibility = View.VISIBLE
@@ -375,6 +407,8 @@ class MainActivity : ComponentActivity() {
         requestHighRefreshRate()
         web.onResume(); web.resumeTimers()
         if (errorBox.visibility == View.VISIBLE) loadServer()
+        applyShellIfIdle()
+        cacheShell() // quay lại app: kiểm tra lại nếu đã quá 30 phút
     }
 
     // Không để WebView tự dừng audio khi activity vào background / màn hình tắt.
