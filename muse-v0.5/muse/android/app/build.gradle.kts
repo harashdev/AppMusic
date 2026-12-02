@@ -27,8 +27,8 @@ android {
         applicationId = "vn.muse.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 8
-        versionName = "0.8.2"
+        versionCode = 9
+        versionName = "0.8.3"
         manifestPlaceholders["museHost"] = museHost
         buildConfigField("String", "MUSE_URL", "\"${museUrl.replace("\"", "")}\"")
         if (hasSdk) {
