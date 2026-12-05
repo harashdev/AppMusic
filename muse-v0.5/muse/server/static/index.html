@@ -4707,7 +4707,18 @@ function tasteTags(t){
   return tags;
 }
 const dayIdx=()=>Math.floor(Date.now()/864e5);
-const goodArtist=x=>{ x=String(x||'').trim(); return !!x&&/\p{L}/u.test(x)&&!/^[\d\s:.,·•\-–]+$/.test(x)&&!/^\d{1,3}(:\d{2}){1,2}\b/.test(x)&&!/\b(views?|plays?|lượt)\b/i.test(x)&&!/^(song|video)$/i.test(x); };
+/* Tên 'nghệ sĩ' thực chất là tên BÀI HÁT (dữ liệu bài bị lấy sai: trường artist trùng tiêu đề) → không coi là nghệ sĩ, không tạo 'Mix <tên bài>'. Lưu lại để lần mở app sau vẫn loại được. */
+const TITLE_ART=(()=>{ try{ const a=JSON.parse(LS.get('muse_title_art','[]')); return new Set(Array.isArray(a)?a:[]); }catch{ return new Set(); } })();
+const titleCore=s=>String(s||'').replace(/[\(\[\{（【「][^\)\]\}）】」]*[\)\]\}）】」]/g,' ').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,'');
+function noteTitleArt(t){
+  try{
+    if(!t||!t.title||!t.artist) return;
+    const tc=titleCore(t.title); if(tc.length<2) return;
+    String(t.artist).split(/\s*(?:,|&|;| x | ft\.? | feat\.? |\/|、|・)\s*/i).forEach(a=>{ const k=String(a).toLowerCase().replace(/[^\p{L}\p{N}]+/gu,''); if(k&&k===tc&&!TITLE_ART.has(k)){ TITLE_ART.add(k); try{ LS.set('muse_title_art',JSON.stringify([...TITLE_ART].slice(-200))); }catch{} } });
+  }catch{}
+}
+function scanTitleArt(){ try{ Object.values(playsAll()).forEach(e=>{ if(e&&e.t) noteTitleArt(e.t); }); Object.values(listenGet()).forEach(e=>{ if(e&&e.t) noteTitleArt(e.t); }); }catch{} }
+const goodArtist=x=>{ x=String(x||'').trim(); return !!x&&!TITLE_ART.has(x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,''))&&/\p{L}/u.test(x)&&!/^[\d\s:.,·•\-–]+$/.test(x)&&!/^\d{1,3}(:\d{2}){1,2}\b/.test(x)&&!/\b(views?|plays?|lượt)\b/i.test(x)&&!/^(song|video)$/i.test(x); };
 // Nghệ sĩ chỉ là 'yêu thích' khi có bằng chứng NGHE THẬT (không tính lượt bấm phát/lịch sử): theo dõi, thả tim, tải xuống,
 // nghe trọn một bài >=2 lần, hoặc nghe trọn >=2 bài khác nhau.
 const artQ=a=>!!(a&&(a.q||a.fo||a.f||a.r||(a.ks&&a.ks.size>=2)));
@@ -4736,6 +4747,7 @@ function noteListen(t,sec,dur,auto){
 }
 const recW=ts=>ts?Math.max(.15,Math.pow(.5,(Date.now()-ts)/(30*864e5))):.5;
 function buildProfile(gc,ac,seen,n,skipKeys,gn){
+  scanTitleArt();
   const pos=Object.values(gc).reduce((s,c)=>s+Math.max(0,c),0)||1;
   const early=n<10;
   const gmax=Math.max(0,...Object.entries(gc).filter(([nm])=>GENRES.some(g=>g[0]===nm)).map(x=>x[1]));
@@ -4782,6 +4794,7 @@ async function tasteProfile(){
     if(!t) continue; seen.add(key(t));
     if(w>0) posKeys.add(key(t));
     tasteTags(t).forEach(n=>{ gc[n]=(gc[n]||0)+w; if(w>0) (gset[n]=gset[n]||new Set()).add(key(t)); });
+    noteTitleArt(t);
     splitArtists(t.artist).forEach(a=>{ const k=a.toLowerCase(), o=(ac[k]=ac[k]||{n:a,c:0}); o.c+=w; if(w>0&&tg){ (o.ks=o.ks||new Set()).add(key(t)); if(tg==='f') o.f=1; if(tg==='r') o.r=1; } });
   }
   followGet().filter(goodArtist).map(canonArtist).forEach(a=>{ const k=a.toLowerCase(), o=(ac[k]=ac[k]||{n:a,c:0}); o.c+=4; o.fo=1; });
@@ -5876,6 +5889,7 @@ function mixMine(match,no,k=12){
   return pickW(items,e=>e.n,Math.random,k).map(e=>e.t);
 }
 function mixList(p){
+  scanTitleArt();
   const out=[['Mix yêu thích','fav','linear-gradient(135deg,#ff4d6a,#7b2ff7)','heart'],['Mix nghe lại','hist','linear-gradient(135deg,#2193b0,#6dd5ed)','clock']];
   if(!(p&&p.n>0)) return out.concat(MIX_DEFAULT);
   const avoidA=p.avoid||new Set(), avoidG=p.avoidGenres||new Set(), skip=p.skipKeys||new Set();
@@ -5891,7 +5905,7 @@ function mixList(p){
     out.push(['Mix '+n,k,st[0],st[1],'Từ '+c+' bài bạn đã nghe']);
   });
   // Nghệ sĩ bạn hay nghe: ít thể loại thì thêm nghệ sĩ thay vào (tối đa 6)
-  (p.arts||[]).slice(0,Math.min(6,3+(4-gen.length))).forEach((a,i)=>{
+  (p.arts||[]).filter(a=>goodArtist(a.n)).slice(0,Math.min(6,3+(4-gen.length))).forEach((a,i)=>{
     const k='ta:'+a.n;
     MIXES[k]={qs:[a.n+' hay nhất','sim:'+a.n,a.n+' best songs'],no,mine:()=>mixMine(t=>artistHit(t,a.n),no)};
     out.push(['Mix '+a.n,k,MIX_ART_BG[i%MIX_ART_BG.length],i%2?'shuffle':'note','Nghệ sĩ bạn hay nghe']);
