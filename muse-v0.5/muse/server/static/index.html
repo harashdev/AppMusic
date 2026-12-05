@@ -1072,7 +1072,9 @@ body.dl-det #bar,body.dl-det #side,body.dl-det #top,body.dl-det #np{display:none
 html.android .dd-nav [data-dd="max"]{display:none}   /* Android đã toàn màn hình sẵn */
 body.dl-det #app{display:block;height:100vh;padding:0;gap:0}
 body.dl-det #center{border-radius:0;height:100vh}
-body.dl-det #main{padding:0!important;overflow:hidden}
+body.dl-det #main{padding:0!important;overflow:hidden;scrollbar-gutter:auto!important;scrollbar-width:none}
+body.dl-det #main::-webkit-scrollbar{display:none;width:0;height:0}
+body.dl-det #main>.dd{width:100%;max-width:none}
 .dd{--ddc:var(--npbg,#2f4f73);position:relative;overflow:hidden;isolation:isolate;display:flex;flex-direction:column;height:100%;min-height:0;color:#fff;
  --dd1:#2f4f73;background:var(--dd1);transition:--dd1 1s ease}
 .dd-nav{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;height:40px;padding:0 14px;flex:none}
