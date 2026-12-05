@@ -1929,6 +1929,7 @@ body.skin-custom{--peb:#050507}
     [/^Ảnh nền ([\d.]+)MB vượt quá 10MB, không tải lên được$/,(m)=>'Background image '+m[1]+'MB exceeds 10MB and can’t be uploaded'],
     [/^Đang lưu… (\d+%)$/,(m)=>'Saving… '+m[1]],
     [/^Đã lưu ✔ (\d+%)$/,(m)=>'Saved ✔ '+m[1]],
+    [/^Đã gỡ (\d+) bài vì file không còn trong thư mục$/,(m)=>'Removed '+m[1]+(m[1]==='1'?' song':' songs')+' whose file is no longer in the folder'],
     [/^Đã nghe ([\d.]+) (phút|giờ)$/,(m)=>'Listened '+m[1]+(m[2]==='phút'?' min':' h')],
     [/^Còn ([\d.]+) giờ nữa lên (LV\d+) · (.+)$/,(m)=>m[1]+' h left to reach '+m[2]+' · '+tr(m[3])],
     [/^Đã nhập (\d+) bài từ máy(?: · (\d+) bài đã có)?(?: · (\d+) file lỗi)?$/,(m)=>'Added '+plural(m[1],'song','songs')+' from this device'+(m[2]?' · '+m[2]+' already in the list':'')+(m[3]?' · '+plural(m[3],'bad file','bad files'):'')],
@@ -6985,6 +6986,14 @@ async function locFolderSync(){
   try{
     const r=await fetch('/api/local/list',{cache:'no-store'}); if(!r.ok) return;
     const list=await r.json(); if(!Array.isArray(list)) return; locOn=true;
+    /* File đã bị xoá tay trong thư mục nhạc → gỡ luôn bài khỏi Tải xuống (kèm bản lưu offline). Bỏ qua bài vừa thêm <20s để khỏi gỡ nhầm lúc đang ghi file. */
+    { const have=new Set(list.map(it=>String(it.name).toLowerCase()));
+      const gone=dlItems.filter(x=>{ if(x.status!=='done'||Date.now()-(x.at||0)<20000) return false; const fn=bbFileOf(x); return !!fn&&!have.has(String(fn).toLowerCase()); });
+      if(gone.length){
+        dlItems=dlItems.filter(i=>!gone.includes(i));
+        gone.forEach(x=>{ if(x.k){ try{ offDelete(x.k); }catch{} bbSet(x.k,''); } });
+        dlSave(); dlRender(); notify('Đã gỡ '+gone.length+' bài vì file không còn trong thư mục');
+      } }
     await offInit; const files=[]; const known=new Set(Object.values(bbMap())); dlItems.forEach(i=>{ if(i.name) known.add(i.name); });
     for(const it of list){
       if(known.has(String(it.name))) continue;   /* file do chính app tải về, đã có trong danh sách */
