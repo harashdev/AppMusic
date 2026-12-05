@@ -36,6 +36,25 @@ struct Room {
     // Số kết nối đang mở của từng người trong phòng. Dùng để báo "vào phòng"/"thoát phòng" đúng 1 lần,
     // dù mạng chập chờn khiến app tự kết nối lại nhiều lần.
     members: HashMap<i64, usize>,
+    // Chủ phòng (người vào đầu tiên; nếu chủ rời đi thì chuyển cho người còn lại) và chế độ điều khiển:
+    // "open" = ai cũng điều khiển được, "request" = người khác phải xin chủ phòng, "listen" = chỉ chủ phòng điều khiển.
+    host: Option<i64>,
+    mode: String,
+    names: HashMap<i64, String>,
+    // Hàng đợi/playlist mà từng người đang để sẵn (tin nhắn "queue" gần nhất), gửi lại cho người mới vào.
+    queues: HashMap<i64, String>,
+}
+
+fn room_info(r: &Room) -> String {
+    let mut ms: Vec<(i64, String)> = r.members.keys().map(|id| (*id, r.names.get(id).cloned().unwrap_or_default())).collect();
+    ms.sort_by_key(|m| m.0);
+    json!({
+        "type": "room",
+        "host": r.host,
+        "mode": r.mode,
+        "members": ms.into_iter().map(|(id, name)| json!({ "id": id, "name": name })).collect::<Vec<_>>(),
+    })
+    .to_string()
 }
 
 #[derive(Clone)]
@@ -2779,15 +2798,33 @@ async fn ws_handler(ws: WebSocketUpgrade, Path(room): Path<String>, Query(q): Qu
 async fn handle_socket(socket: WebSocket, room: String, user: User, st: AppState) {
     let (mut sender, mut receiver) = socket.split();
     // Vào phòng: đăng ký kết nối. `first` = đây là kết nối đầu tiên của người này (không phải kết nối lại sau khi chập chờn mạng).
-    let (tx, mut rx, last, first) = {
+    let (tx, mut rx, last, first, info, queues) = {
         let mut g = st.rooms.lock().unwrap();
-        let r = g
-            .entry(room.clone())
-            .or_insert_with(|| Room { tx: broadcast::channel(64).0, last_state: None, members: HashMap::new() });
+        let r = g.entry(room.clone()).or_insert_with(|| Room {
+            tx: broadcast::channel(64).0,
+            last_state: None,
+            members: HashMap::new(),
+            host: None,
+            mode: "open".to_string(),
+            names: HashMap::new(),
+            queues: HashMap::new(),
+        });
         let first = !r.members.contains_key(&user.id);
         *r.members.entry(user.id).or_insert(0) += 1;
-        (r.tx.clone(), r.tx.subscribe(), r.last_state.clone(), first)
+        r.names.insert(user.id, user.display_name.clone());
+        if r.host.map(|h| !r.members.contains_key(&h)).unwrap_or(true) {
+            r.host = Some(user.id);
+        }
+        let info = room_info(r);
+        if first {
+            let _ = r.tx.send(info.clone());
+        }
+        (r.tx.clone(), r.tx.subscribe(), r.last_state.clone(), first, info, r.queues.values().cloned().collect::<Vec<_>>())
     };
+    let _ = sender.send(Message::Text(info)).await;
+    for q in queues {
+        let _ = sender.send(Message::Text(q)).await;
+    }
     if let Some(s) = last {
         let _ = sender.send(Message::Text(s)).await;
     }
@@ -2808,12 +2845,48 @@ async fn handle_socket(socket: WebSocket, room: String, user: User, st: AppState
         let mut announce = first;
         while let Some(Ok(msg)) = receiver.next().await {
             let Message::Text(t) = msg else { continue };
-            if t.len() > 4096 {
+            if t.len() > 40960 {
                 continue;
             }
             let Ok(mut v) = serde_json::from_str::<serde_json::Value>(&t) else { continue };
             let ty = v.get("type").and_then(|x| x.as_str()).unwrap_or("").to_string();
-            if !["hello", "chat", "state"].contains(&ty.as_str()) {
+            if !["hello", "chat", "state", "queue", "mode", "req", "reqres"].contains(&ty.as_str()) {
+                continue;
+            }
+            // Chỉ tin nhắn "queue" (danh sách bài để sẵn) được phép lớn; còn lại giữ giới hạn cũ.
+            if ty != "queue" && t.len() > 4096 {
+                continue;
+            }
+            // Phân quyền theo chế độ phòng. Người không có quyền không thể đổi bài / dừng / tua của cả phòng.
+            let (is_host, mode) = {
+                let g = st.rooms.lock().unwrap();
+                match g.get(&room) {
+                    Some(r) => (r.host == Some(user.id) || r.members.len() <= 1, r.mode.clone()),
+                    None => (true, "open".to_string()),
+                }
+            };
+            if ty == "state" && !is_host && mode != "open" {
+                continue;
+            }
+            if ty == "mode" {
+                if !is_host {
+                    continue;
+                }
+                let m = v.get("mode").and_then(|x| x.as_str()).unwrap_or("");
+                if !["open", "request", "listen"].contains(&m) {
+                    continue;
+                }
+                let mut g = st.rooms.lock().unwrap();
+                if let Some(r) = g.get_mut(&room) {
+                    r.mode = m.to_string();
+                    let _ = r.tx.send(room_info(r));
+                }
+                continue;
+            }
+            if ty == "req" && (mode != "request" || is_host) {
+                continue; // chế độ "chỉ nghe" thì không nhận yêu cầu; chủ phòng không cần xin
+            }
+            if ty == "reqres" && !is_host {
                 continue;
             }
             if ty == "hello" {
@@ -2825,11 +2898,23 @@ async fn handle_socket(socket: WebSocket, room: String, user: User, st: AppState
             // Server tự gắn danh tính để không ai giả mạo người khác.
             v["from"] = json!(user.display_name);
             v["avatar"] = json!(user.avatar);
+            v["uid"] = json!(user.id);
             let out = v.to_string();
             if ty == "state" {
                 let mut g = st.rooms.lock().unwrap();
                 if let Some(r) = g.get_mut(&room) {
                     r.last_state = Some(out.clone());
+                }
+            }
+            if ty == "queue" {
+                let mut g = st.rooms.lock().unwrap();
+                if let Some(r) = g.get_mut(&room) {
+                    let empty = v.get("tracks").and_then(|x| x.as_array()).map(|a| a.is_empty()).unwrap_or(true);
+                    if empty {
+                        r.queues.remove(&user.id);
+                    } else {
+                        r.queues.insert(user.id, out.clone());
+                    }
                 }
             }
             let _ = tx.send(out);
@@ -2857,7 +2942,14 @@ async fn handle_socket(socket: WebSocket, room: String, user: User, st: AppState
             let Some(r) = g.get_mut(&room) else { return };
             if r.members.get(&user.id) == Some(&0) {
                 r.members.remove(&user.id);
+                r.names.remove(&user.id);
+                r.queues.remove(&user.id);
+                if r.host == Some(user.id) {
+                    r.host = r.members.keys().min().copied(); // chủ phòng rời đi → người còn lại (vào sớm nhất theo id) làm chủ
+                }
                 let _ = r.tx.send(json!({ "type": "leave", "from": user.display_name, "avatar": user.avatar }).to_string());
+                let _ = r.tx.send(json!({ "type": "queue", "uid": user.id, "tracks": [] }).to_string());
+                let _ = r.tx.send(room_info(r));
                 // Phòng trống hẳn thì dọn luôn để không rò bộ nhớ.
                 if r.members.is_empty() && r.tx.receiver_count() == 0 {
                     g.remove(&room);
