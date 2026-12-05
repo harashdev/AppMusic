@@ -902,6 +902,7 @@ html.android img{image-rendering:auto}
 .card.art,body.vid .card.art{width:150px;aspect-ratio:auto;margin:0;overflow:visible;background:none;box-shadow:none;border-radius:12px}
 @media(max-width:700px){.card.art,body.vid .card.art{width:120px;border-radius:14px}}
 .sres-h{margin:18px 0 8px;font-size:20px;font-weight:700}
+.card .cvw{position:relative}.jbx{position:absolute;top:6px;right:6px;width:24px;height:24px;border-radius:6px;border:0;background:#000a;color:#fff;font-size:16px;line-height:1;cursor:pointer;opacity:0;transition:opacity .15s;display:flex;align-items:center;justify-content:center;padding:0}.card:hover .jbx,.jbx:focus-visible{opacity:1}
 .libdlg{width:min(520px,100%);max-height:82vh;display:flex;flex-direction:column}
 .libdlg .liblist{margin-top:14px;overflow-y:auto;border-radius:14px;background:var(--surf2);border:1px solid var(--line)}
 .libdlg .srow{padding:12px 16px}
@@ -1540,7 +1541,7 @@ body.skin-custom{--peb:#050507}
   if(L==='vi') return;
 
   const EN_EXACT={
-    'Chủ phòng:':'Host:','Xem tất cả':'View all','Đóng':'Close','(chủ phòng)':'(host)','Xem hồ sơ':'View profile','chủ phòng':'host','Của bạn':'Yours','Đang phát':'Now playing','Quyền điều khiển':'Control permission','Quyền điều khiển:':'Control permission:',
+    'Chủ phòng:':'Host:','Không tìm thấy người dùng':'User not found','Xóa khỏi Tiếp tục nghe':'Remove from Jump back in','Xem tất cả':'View all','Đóng':'Close','(chủ phòng)':'(host)','Xem hồ sơ':'View profile','chủ phòng':'host','Của bạn':'Yours','Đang phát':'Now playing','Quyền điều khiển':'Control permission','Quyền điều khiển:':'Control permission:',
     'Bạn bè tùy ý điều khiển':'Friends can control freely','Bạn bè cần xin phép chủ phòng':'Friends must ask the host','Chỉ nghe nhạc của chủ phòng':'Listen only to the host’s music',
     'Đã gửi yêu cầu cho chủ phòng':'Request sent to the host','Chủ phòng không cho điều khiển nhạc – bạn chỉ nghe thôi':'The host doesn’t allow controlling the music – you can only listen',
     'Chủ phòng đã đồng ý':'The host accepted','Chủ phòng từ chối yêu cầu':'The host declined your request','Đồng ý':'Accept',
@@ -4131,6 +4132,12 @@ async function openUserCard(name){
   showBigCard(mine?{...me,online:true}:u,mine);
 }
 window.museOpenUser=openUserCard;
+/* Bấm người trong phòng: dùng hồ sơ công khai (không cần họ đã tạo thẻ). */
+async function openRoomUser(name){
+  name=String(name||'').trim(); if(!/^[A-Za-z0-9_.\-]{1,64}$/.test(name)) return;
+  let u=null; try{ const r=await fetch('/api/pu/'+encodeURIComponent(name)); if(r.ok) u=await r.json(); else { notify('Không tìm thấy người dùng'); return; } }catch{ notify(NET_ERR); return; }
+  const mine=!!(me&&me.id&&me.id===u.id); showBigCard(mine?{...me,online:true}:u,mine);
+}
 /* Link thẻ trên web → app ĐANG CHẠY tự hiện thẻ, không cần Windows đăng ký bbeat://:
    trang /u/<tên> báo cho cổng nhà (127.0.0.1) tên cần mở, giao diện app hỏi cổng nhà mỗi ~1,5 giây. Không phải app desktop (không có cổng nhà) thì tự dừng. */
 (function(){
@@ -4518,6 +4525,9 @@ $('#main').addEventListener('click',e=>{
   if(ti){ const l=lists[ti.dataset.ti], x=l&&l[+ti.dataset.i]; if(x){ tiFrom=page==='bestartists'?'bestartists':'home'; go('thisis',{...x,auto:!!e.target.closest('.pl')}); } return; }
   const en=e.target.closest('[data-ent]');
   if(en){ const l=lists[en.dataset.ent], x=l&&l[+en.dataset.i]; if(x) go('ybrowse',x); return; }
+  const jbx=e.target.closest('.jbx');
+  if(jbx){ const c=jbx.closest('[data-jb]'); let nm=''; try{ nm=decodeURIComponent(c.dataset.jb); }catch{ nm=c.dataset.jb; }
+    LS.set(jumpKey(),JSON.stringify(jumpGet().filter(x=>x.n!==nm))); syncDirty('jump'); c.remove(); e.stopPropagation(); return; }
   const jb=e.target.closest('[data-jb]');
   if(jb){ let nm=''; try{ nm=decodeURIComponent(jb.dataset.jb); }catch{ nm=jb.dataset.jb; } const x=jumpGet().find(y=>y.n===nm);
     if(x){
@@ -5114,7 +5124,7 @@ const pages={
         if(J.length&&box){
           const cards=J.map((x,i)=>{ const cur_=x.tr[Math.min(x.i||0,x.tr.length-1)];
             const cvr=(x.cov&&x.cov.length>=4)?collage(x.cov.map(image=>({image}))):collage([{image:(x.cov&&x.cov[0])||(cur_&&cur_.image)||''}]);
-            return `<div class="card" data-jb="${esc(encodeURIComponent(x.n))}" tabindex="0"><div class="cvw">${cvr}<button class="pl" title="Phát">${ic('play','fill')}</button></div><div class="ct">${esc(x.n)}</div><div class="ca">${esc('Tiếp tục: '+(cur_?cur_.title:''))}</div></div>`; }).join('');
+            return `<div class="card" data-jb="${esc(encodeURIComponent(x.n))}" tabindex="0"><div class="cvw">${cvr}<button class="pl" title="Phát">${ic('play','fill')}</button><button class="jbx" title="Xóa khỏi Tiếp tục nghe">×</button></div><div class="ct">${esc(x.n)}</div><div class="ca">${esc('Tiếp tục: '+(cur_?cur_.title:''))}</div></div>`; }).join('');
           box.innerHTML=`<section class="sec" style="margin-top:6px"><div class="sh"><div><h3>Tiếp tục nghe</h3></div><div class="shr"><button class="nv" data-nv="-1">${ic('chev','flip sm')}</button><button class="nv" data-nv="1">${ic('chev','sm')}</button></div></div><div class="grid">${cards}</div></section>`;
         } }catch{}
       try{ const names=(taste.artsFav||[]).map(a=>a.n).filter(goodArtist).slice(0,14), box=$('#fa');
@@ -5989,7 +5999,7 @@ async function startMix(sp,name){
 }
 
 async function loadPlaylists(){
-  try{ playlists=await api('/api/playlists'); }
+  try{ playlists=await api('/api/playlists'); prunePlJump(); }
   catch(e){ const c=e.message==='401'?null:cachedPlaylists(); if(!c||!S.offline_pl) throw e; playlists=c; notify('Đang offline – hiển thị danh sách phát đã lưu'); }
   const box=$('#plList'); box.innerHTML='';
   playlists.forEach(p=>{ const d=document.createElement('div'); d.className='li'; d.tabIndex=0; d.dataset.pl=p.id;
@@ -6075,7 +6085,7 @@ function renderRoomPerm(){
   h=`<div style="margin-top:10px"><small>Đang trong phòng · ${ms.length}</small></div><div class="row" style="flex-wrap:wrap;gap:6px;margin-top:6px">`
     +shown.map(x=>`<button class="rmem" data-un="${esc(x.username||'')}" title="Xem hồ sơ" >${avHtml(x.avatar)}<span>${esc(x.name)}${x.id===roomInfo.host?' <small>(chủ phòng)</small>':''}</span></button>`).join('')
     +(ms.length>MAXC?`<button class="rmem rmore" id="roomAll" title="Xem tất cả"><span>… +${ms.length-MAXC}</span></button>`:'')+'</div>'+h;
-  b.innerHTML=h; b.querySelectorAll('.rmem').forEach(el=>el.onclick=()=>{ if(el.dataset.un) openUserCard(el.dataset.un); });
+  b.innerHTML=h; b.querySelectorAll('.rmem').forEach(el=>el.onclick=()=>{ if(el.dataset.un) openRoomUser(el.dataset.un); });
   const all=$('#roomAll'); if(all) all.onclick=showRoomMembers;
   const sel=$('#roomMode'); if(sel) sel.onchange=()=>send({type:'mode',mode:sel.value});
 }
@@ -6087,7 +6097,7 @@ function showRoomMembers(){
     const ms=(roomInfo.members||[]).slice().sort((a,b)=>(b.id===roomInfo.host)-(a.id===roomInfo.host));
     box.innerHTML=`<h3>Đang trong phòng · ${ms.length}</h3><div class="liblist">`+ms.map(x=>`<div class="srow rmrow" data-un="${esc(x.username||'')}" style="display:flex;align-items:center;gap:10px;cursor:pointer">${avHtml(x.avatar)}<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis">${esc(x.name)}</span>${x.id===roomInfo.host?'<small>(chủ phòng)</small>':''}</div>`).join('')+`</div><div class="dlgb"><button class="dlgc">Đóng</button></div>`;
     box.querySelector('.dlgc').onclick=()=>ov.remove();
-    box.querySelectorAll('.rmrow').forEach(el=>el.onclick=()=>{ if(el.dataset.un){ ov.remove(); openUserCard(el.dataset.un); } });
+    box.querySelectorAll('.rmrow').forEach(el=>el.onclick=()=>{ if(el.dataset.un){ ov.remove(); openRoomUser(el.dataset.un); } });
   };
   paint(); ov.appendChild(box); ov.onclick=e=>{ if(e.target===ov) ov.remove(); }; document.body.appendChild(ov);
   ov._paint=paint;
@@ -6673,6 +6683,16 @@ pages.followed=function(m){
 let autoAdv=false;
 const JUMP_MAX=10, jumpKey=()=>uKey('muse_jump');
 const jumpGet=()=>{ try{ const a=JSON.parse(LS.get(jumpKey(),'[]')); return Array.isArray(a)?a.filter(x=>x&&x.n&&Array.isArray(x.tr)&&x.tr.length).map(x=>({...x,n:String(x.n).replace(/^Kết quả: /,'')})):[]; }catch{ return []; } };
+/* Playlist đã biến mất khỏi thư viện (xóa / mất dữ liệu) thì thẻ "Tiếp tục nghe" của nó cũng phải biến mất. */
+function prunePlJump(){
+  try{
+    if(!Array.isArray(playlists)) return;
+    const k=uKey('muse_pl_seen'), seen=new Set(JSON.parse(LS.get(k,'[]'))), now=new Set(playlists.map(p=>p.name));
+    const gone=[...seen].filter(n=>!now.has(n)); now.forEach(n=>seen.add(n)); gone.forEach(n=>seen.delete(n));
+    LS.set(k,JSON.stringify([...seen]));
+    if(gone.length){ const a=jumpGet().filter(x=>!gone.includes(x.n)); LS.set(jumpKey(),JSON.stringify(a)); syncDirty('jump'); }
+  }catch{}
+}
 function noteJump(){
   if(!qname||!queue.length||qi<0||qi>=queue.length) return;
   const from=Math.max(0,qi-4), tr=queue.slice(from,from+40).map(slim), i=qi-from;
