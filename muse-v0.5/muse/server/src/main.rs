@@ -111,7 +111,7 @@ style-src 'self' 'unsafe-inline'; \
 img-src 'self' data: blob: https:; \
 media-src 'self' blob: https:; \
 font-src 'self' data:; \
-connect-src 'self' ws: wss: ipc: http://ipc.localhost https://i.ytimg.com https://*.googleusercontent.com https://*.ggpht.com https://www.youtube.com https://music.youtube.com https://returnyoutubedislikeapi.com https://api.github.com https://sponsor.ajay.app https://lrclib.net https://api-lyrics.simpmusic.org; \
+connect-src 'self' ws: wss: ipc: http://ipc.localhost https://i.ytimg.com https://*.googleusercontent.com https://*.ggpht.com https://www.youtube.com https://music.youtube.com https://returnyoutubedislikeapi.com https://api.github.com https://sponsor.ajay.app https://lrclib.net https://api-lyrics.simpmusic.org https://pipedapi.kavin.rocks https://pipedapi.leptons.xyz https://pipedapi.nosebs.ru https://api.piped.yt https://pipedapi.adminforge.de https://pipedapi.drgns.space https://pipedapi.owo.si https://pipedapi.ducks.party; \
 frame-src https://www.youtube.com https://www.youtube-nocookie.com; \
 worker-src 'self'; manifest-src 'self'; \
 object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
