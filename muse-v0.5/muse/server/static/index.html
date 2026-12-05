@@ -1709,7 +1709,7 @@ body.skin-custom{--peb:#050507}
     'Avatar tối đa 10MB':'Avatar must be 10MB or less','Chỉ nhận ảnh PNG, JPG, GIF, WEBP (tối đa 10MB)':'Only PNG, JPG, GIF or WEBP images (max 10MB)','Hãy nhập mã bạn bè hoặc tên đăng nhập':'Enter a friend code or username',
     'Không tìm thấy người dùng này':'User not found','Không thể tự kết bạn với chính mình':'You can’t friend yourself','Hai bạn đã là bạn bè rồi':'You’re already friends','Bạn đã gửi lời mời cho người này rồi':'You already sent this person an invite',
     'Lời mời không còn tồn tại':'This invite no longer exists','Thao tác không hợp lệ':'Invalid action','Mã phòng không hợp lệ':'Invalid room code','Người này chưa là bạn của bạn':'This person isn’t your friend',
-    'Bạn ấy đang offline':'They’re offline','Bài hát không hợp lệ':'Invalid song','Dữ liệu bài hát quá lớn':'Song data is too large','Mật khẩu mới từ 8 đến 128 ký tự':'The new password must be 8–128 characters',
+    'Bạn ấy đang offline':'They’re offline','Bạn ấy đã ở trong phòng rồi':'They’re already in this room','Bài hát không hợp lệ':'Invalid song','Dữ liệu bài hát quá lớn':'Song data is too large','Mật khẩu mới từ 8 đến 128 ký tự':'The new password must be 8–128 characters',
     'Mật khẩu hiện tại không đúng':'Current password is incorrect','Dữ liệu không hợp lệ':'Invalid data','Giá trị cài đặt không hợp lệ':'Invalid setting value','Playlist đã nhập':'Imported playlist',
     'Không tìm thấy danh sách phát nào trong file':'No playlists found in the file','Đây không phải file sao lưu của Muse':'This isn’t a Muse backup file','Tên playlist không được trống':'Playlist name can’t be empty',
     'Tối đa 50 playlist':'Up to 50 playlists','Không tìm thấy playlist':'Playlist not found','Ảnh nền tối đa 10MB':'Background image must be 10MB or less','Chỉ nhận ảnh PNG, JPG, GIF, WEBP':'Only PNG, JPG, GIF or WEBP images',
@@ -2371,7 +2371,7 @@ const isMuted=n=>muted[n]&&muted[n]>Date.now();
 async function sendInvite(id){
   if(Date.now()-(inviteAt[id]||0)<15000){ const e=new Error('Bạn vừa mời người này rồi, đợi vài giây nhé'); e.quiet=true; throw e; }
   inviteAt[id]=Date.now();
-  try{ return await api('/api/invite',{json:{friend_id:id,room}}); }catch(e){ inviteAt[id]=0; throw e; }
+  try{ return await api('/api/invite',{json:{friend_id:id,room}}); }catch(e){ if(!/đã ở trong phòng/.test(String(e&&e.message))) inviteAt[id]=0; throw e; }
 }
 
 function showAuth(){ $('#auth').style.display='flex'; }
