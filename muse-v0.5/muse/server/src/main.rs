@@ -1520,6 +1520,7 @@ async fn main() {
         .route("/app-icon.png", get(serve_icon))
         .route("/api/card", post(upload_card).layer(DefaultBodyLimit::max(3 * 1024 * 1024)))
         .route("/api/u/:username", get(card_user))
+        .route("/api/pu/:username", get(profile_user))
         .route("/api/fans/:id", get(fans_get))
         .route("/api/listen", post(listen_post))
         .route("/api/lv/:id", get(level_get))
@@ -4560,6 +4561,15 @@ async fn card_user(State(st): State<AppState>, Path(username): Path<String>) -> 
     if card_version(&st, u.id).await.is_none() {
         return Err((StatusCode::NOT_FOUND, "Không tìm thấy thẻ".into()));
     }
+    Ok(Json(u))
+}
+
+// Hồ sơ công khai của một người (không yêu cầu đã tạo thẻ) – dùng khi bấm vào người trong phòng nghe cùng nhau.
+async fn profile_user(State(st): State<AppState>, Path(username): Path<String>) -> Result<Json<PublicUser>, ApiErr> {
+    if !card_name_ok(&username) {
+        return Err((StatusCode::NOT_FOUND, "Không tìm thấy người dùng".into()));
+    }
+    let u = public_user_by_name(&st, &username).ok_or((StatusCode::NOT_FOUND, "Không tìm thấy người dùng".to_string()))?;
     Ok(Json(u))
 }
 
