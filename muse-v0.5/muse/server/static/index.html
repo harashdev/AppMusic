@@ -166,6 +166,7 @@ body.side-min .sbh,body.side-min .sbf button{display:none}
 .chip.on{background:var(--accent);color:var(--on);font-weight:600}
 #top .sp{display:none}
 .roompill{background:var(--hover2);font-size:13px}
+.rmem{display:flex;align-items:center;gap:6px;padding:3px 8px 3px 3px;border-radius:6px;font-size:12px;min-height:0;line-height:1.2}.rmem .av{width:20px!important;height:20px!important;min-width:20px;border-radius:4px!important;font-size:12px;overflow:hidden}.rmem .av img{width:100%;height:100%;object-fit:cover;border-radius:0}.rmem small{font-size:11px;opacity:.7}
 #meAv{cursor:pointer;flex:none;border-radius:50%}
 #top .rb{width:44px;height:44px;background:var(--hover2)}
 .roompill{max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1539,7 +1540,7 @@ body.skin-custom{--peb:#050507}
   if(L==='vi') return;
 
   const EN_EXACT={
-    'Chủ phòng:':'Host:','(chủ phòng)':'(host)','Xem hồ sơ':'View profile','chủ phòng':'host','Của bạn':'Yours','Đang phát':'Now playing','Quyền điều khiển':'Control permission','Quyền điều khiển:':'Control permission:',
+    'Chủ phòng:':'Host:','Xem tất cả':'View all','Đóng':'Close','(chủ phòng)':'(host)','Xem hồ sơ':'View profile','chủ phòng':'host','Của bạn':'Yours','Đang phát':'Now playing','Quyền điều khiển':'Control permission','Quyền điều khiển:':'Control permission:',
     'Bạn bè tùy ý điều khiển':'Friends can control freely','Bạn bè cần xin phép chủ phòng':'Friends must ask the host','Chỉ nghe nhạc của chủ phòng':'Listen only to the host’s music',
     'Đã gửi yêu cầu cho chủ phòng':'Request sent to the host','Chủ phòng không cho điều khiển nhạc – bạn chỉ nghe thôi':'The host doesn’t allow controlling the music – you can only listen',
     'Chủ phòng đã đồng ý':'The host accepted','Chủ phòng từ chối yêu cầu':'The host declined your request','Đồng ý':'Accept',
@@ -1733,6 +1734,7 @@ body.skin-custom{--peb:#050507}
 
   const plural=(n,a,b)=>n+' '+(+n===1?a:b);
   const EN_RULES=[
+    [/^… \+(\d+)$/,(m)=>'… +'+m[1]],
     [/^Đang trong phòng · (\d+)$/,(m)=>'In the room · '+m[1]],
     [/^muốn phát bài “(.*)”$/,(m)=>'wants to play “'+m[1]+'”'],
     [/^Quyền điều khiển: (.+)$/,(m)=>'Control permission: '+tr(m[1])],
@@ -6069,10 +6071,26 @@ function renderRoomPerm(){
   if(isHost()) h+=`<div class="row" style="margin-top:8px"><small>Quyền điều khiển</small><select id="roomMode">${Object.keys(MODE_LBL).map(k=>`<option value="${k}" ${roomInfo.mode===k?'selected':''}>${MODE_LBL[k]}</option>`).join('')}</select></div>`;
   else h+=`<div style="margin-top:6px"><small>Quyền điều khiển: <b>${MODE_LBL[roomInfo.mode]||MODE_LBL.open}</b></small></div>`;
   const ms=roomInfo.members||[];
-  h=`<div style="margin-top:10px"><small>Đang trong phòng · ${ms.length}</small></div><div class="row" style="flex-wrap:wrap;gap:8px;margin-top:6px">`
-    +ms.map(x=>`<button class="rmem" data-un="${esc(x.username||'')}" title="Xem hồ sơ" style="display:flex;align-items:center;gap:6px;padding:4px 10px 4px 4px;border-radius:99px">${avHtml(x.avatar)}<span>${esc(x.name)}${x.id===roomInfo.host?' <small>(chủ phòng)</small>':''}</span></button>`).join('')+'</div>'+h;
+  const MAXC=4, shown=ms.slice().sort((a,b)=>(b.id===roomInfo.host)-(a.id===roomInfo.host)).slice(0,MAXC);
+  h=`<div style="margin-top:10px"><small>Đang trong phòng · ${ms.length}</small></div><div class="row" style="flex-wrap:wrap;gap:6px;margin-top:6px">`
+    +shown.map(x=>`<button class="rmem" data-un="${esc(x.username||'')}" title="Xem hồ sơ" >${avHtml(x.avatar)}<span>${esc(x.name)}${x.id===roomInfo.host?' <small>(chủ phòng)</small>':''}</span></button>`).join('')
+    +(ms.length>MAXC?`<button class="rmem rmore" id="roomAll" title="Xem tất cả"><span>… +${ms.length-MAXC}</span></button>`:'')+'</div>'+h;
   b.innerHTML=h; b.querySelectorAll('.rmem').forEach(el=>el.onclick=()=>{ if(el.dataset.un) openUserCard(el.dataset.un); });
+  const all=$('#roomAll'); if(all) all.onclick=showRoomMembers;
   const sel=$('#roomMode'); if(sel) sel.onchange=()=>send({type:'mode',mode:sel.value});
+}
+function showRoomMembers(){
+  document.querySelectorAll('.rmdlg').forEach(x=>x.remove());
+  const ov=document.createElement('div'); ov.className='dlgov rmdlg';
+  const box=document.createElement('div'); box.className='dlg libdlg'; box.setAttribute('role','dialog');
+  const paint=()=>{
+    const ms=(roomInfo.members||[]).slice().sort((a,b)=>(b.id===roomInfo.host)-(a.id===roomInfo.host));
+    box.innerHTML=`<h3>Đang trong phòng · ${ms.length}</h3><div class="liblist">`+ms.map(x=>`<div class="srow rmrow" data-un="${esc(x.username||'')}" style="display:flex;align-items:center;gap:10px;cursor:pointer">${avHtml(x.avatar)}<span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis">${esc(x.name)}</span>${x.id===roomInfo.host?'<small>(chủ phòng)</small>':''}</div>`).join('')+`</div><div class="dlgb"><button class="dlgc">Đóng</button></div>`;
+    box.querySelector('.dlgc').onclick=()=>ov.remove();
+    box.querySelectorAll('.rmrow').forEach(el=>el.onclick=()=>{ if(el.dataset.un){ ov.remove(); openUserCard(el.dataset.un); } });
+  };
+  paint(); ov.appendChild(box); ov.onclick=e=>{ if(e.target===ov) ov.remove(); }; document.body.appendChild(ov);
+  ov._paint=paint;
 }
 function showReq(m){
   const L={pause:'muốn tạm dừng nhạc',resume:'muốn phát tiếp',next:'muốn chuyển bài tiếp theo',prev:'muốn về bài trước',seek:'muốn tua nhạc'};
@@ -6128,6 +6146,7 @@ function onMsg(m){
     if(was&&roomPeers()&&old!==roomInfo.mode) sysLine('Quyền điều khiển: '+(MODE_LBL[roomInfo.mode]||''));
     if(!canCtl()) leader=false;
     renderRoomPerm(); if(queueActive()) renderQueue();
+    document.querySelectorAll('.rmdlg').forEach(o=>o._paint&&o._paint());
   }
   else if(m.type==='queue'){
     if(me&&m.uid===me.id) return;
