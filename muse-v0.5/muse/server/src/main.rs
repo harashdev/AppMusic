@@ -947,8 +947,22 @@ fn local_base_for(name: &str) -> (PathBuf, String) {
 
 // Một lần mỗi lần chạy: chuyển nhạc đã tải từ chỗ cũ (<Nhạc>\\BBeat\\Downloads) sang thư mục riêng của app.
 static LOCAL_DL_MIGRATED: std::sync::Once = std::sync::Once::new();
+
+// Bản cũ từng tạo <Nhạc>\\BBeat (và <Nhạc>\\BBeat\\Downloads). Giờ app không dùng chỗ đó nữa: nếu nó còn lại mà RỖNG thì xoá đi.
+// remove_dir chỉ xoá được thư mục rỗng nên không bao giờ làm mất file nhạc của người dùng; thư mục có nhạc thì giữ nguyên.
+fn local_cleanup_old_music_dir() {
+    let Some(home) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).filter(|v| !v.is_empty()) else { return };
+    let base = PathBuf::from(home).join("Music").join("BBeat");
+    if base == local_music_dir() || base == local_dl_dir() || local_dl_dir().starts_with(&base) || local_music_dir().starts_with(&base) {
+        return; // người dùng chủ động trỏ MUSE_MUSIC_DIR / MUSE_DL_DIR vào đây: để nguyên
+    }
+    let _ = std::fs::remove_dir(base.join(LOCAL_DL_SUB));
+    let _ = std::fs::remove_dir(&base);
+}
+
 fn local_migrate_dl() {
     LOCAL_DL_MIGRATED.call_once(|| {
+        local_cleanup_old_music_dir();
         if local_music_dir() == local_dl_dir() {
             return;
         }
