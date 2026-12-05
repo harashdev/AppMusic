@@ -4471,12 +4471,33 @@ function artTitle(kind,n){
 }
 const ARTIST_GENRE={'saki hanami':'edm'};
 const FRESH_DAYS=14;
+/* Dự phòng khi server không lấy được nhạc từ YouTube (IP máy chủ bị chặn): trình duyệt của chính người dùng hỏi Piped bằng IP của họ.
+   Chỉ chạy khi server lỗi hoặc trả rỗng; server chạy bình thường thì không bao giờ gọi. Danh sách phải khớp connect-src trong main.rs. */
+const PIPED=['https://pipedapi.kavin.rocks','https://pipedapi.leptons.xyz','https://pipedapi.nosebs.ru','https://api.piped.yt','https://pipedapi.adminforge.de','https://pipedapi.drgns.space','https://pipedapi.owo.si','https://pipedapi.ducks.party'];
+let pipedOk=null;
+async function pipedGet(path){
+  const one=h=>fetch(h+path,{credentials:'omit',signal:AbortSignal.timeout?AbortSignal.timeout(7000):undefined}).then(r=>{ if(!r.ok) throw new Error('piped '+r.status); return r.json(); }).then(j=>{ pipedOk=h; return j; });
+  if(pipedOk){ try{ return await one(pipedOk); }catch{ pipedOk=null; } }
+  for(let i=0;i<PIPED.length;i+=4){ try{ return await Promise.any(PIPED.slice(i,i+4).map(one)); }catch{} }
+  throw new Error('piped');
+}
+async function pipedSearch(q,f){
+  const filter=f==='videos'?'videos':'music_songs';
+  const j=await pipedGet('/search?q='+encodeURIComponent(q)+'&filter='+filter), seen=new Set(), out=[];
+  for(const x of (j&&j.items)||[]){
+    const m=x&&x.type==='stream'&&String(x.url||'').match(/[?&]v=([\w-]{11})/); if(!m||seen.has(m[1])) continue; seen.add(m[1]);
+    out.push({src:'yt',id:m[1],title:x.title||'',artist:String(x.uploaderName||'').replace(/ - Topic$/,''),image:'https://i.ytimg.com/vi/'+m[1]+'/hqdefault.jpg',url:'',dur:x.duration>0?x.duration:0});
+  }
+  return out;
+}
 const ytFetch=q=>{
   if(q.startsWith('new:')){ const n=q.slice(4);
     return api('/api/yt/fresh?artist='+encodeURIComponent(n)).then(r=>r&&Array.isArray(r.tracks)?r.tracks.filter(t=>(t.age??999)<=FRESH_DAYS):[]).catch(()=>[]); }
   if(q.startsWith('sim:')){ const n=q.slice(4), g=ARTIST_GENRE[n.toLowerCase()]||'';
     return api('/api/yt/similar?artist='+encodeURIComponent(n)+(g?'&genre='+encodeURIComponent(g):'')).then(r=>r&&Array.isArray(r.tracks)?r.tracks:[]).catch(()=>[]); }
-  return api('/api/yt/search?q='+encodeURIComponent(q)).then(r=>Array.isArray(r)?r:[]);
+  let serr=null;
+  return api('/api/yt/search?q='+encodeURIComponent(q)).then(r=>Array.isArray(r)?r:[]).catch(e=>{ serr=e; return []; })
+    .then(async r=>{ if(r.length) return r; try{ const p=await pipedSearch(q,'songs'); if(p.length) return p; }catch{} if(serr) throw serr; return r; });
 };
 function ytSearch(q,swr){
   if(ytCache[q]) return ytCache[q];
@@ -5741,10 +5762,14 @@ function browseTiles(){
 }
 const SFILT=[['all','Tất cả'],['songs','Bài hát'],['videos','Video'],['albums','Albums'],['artists','Nghệ sĩ'],['playlists','Danh sách phát'],['featured','Danh sách phát nổi bật'],['podcasts','Podcasts']];
 let sFilter=LS.get('sfilter','all'); if(!SFILT.some(x=>x[0]===sFilter)) sFilter='all';
-const ytSearchF=(q,f,signal)=>{ const k='f:'+f+'|'+q; return ytCache[k]||(ytCache[k]=api('/api/yt/search?q='+encodeURIComponent(q)+'&f='+f,signal?{signal}:{})
-  .then(r=>(r&&Array.isArray(r.tracks))?{tracks:r.tracks,entities:Array.isArray(r.entities)?r.entities:[]}:{tracks:Array.isArray(r)?r:[],entities:[]})
-  .then(x=>{ warmImgs(x.tracks,96); warmImgs(x.entities,360,8); return x; })
-  .catch(e=>{ delete ytCache[k]; throw e; })); };
+const ytSearchF=(q,f,signal)=>{ const k='f:'+f+'|'+q; return ytCache[k]||(ytCache[k]=(async()=>{
+  const tf=f==='all'||f==='songs'||f==='videos'; let x=null, err=null;
+  try{ const r=await api('/api/yt/search?q='+encodeURIComponent(q)+'&f='+f,signal?{signal}:{});
+    x=(r&&Array.isArray(r.tracks))?{tracks:r.tracks,entities:Array.isArray(r.entities)?r.entities:[]}:{tracks:Array.isArray(r)?r:[],entities:[]}; }
+  catch(e){ if(e&&e.aborted) throw e; err=e; }
+  if((!x||(!x.tracks.length&&!x.entities.length))&&tf){ try{ const t=await pipedSearch(q,f); if(t.length) x={tracks:t,entities:[]}; }catch{} }
+  if(!x) throw err;
+  warmImgs(x.tracks,96); warmImgs(x.entities,360,8); return x; })().catch(e=>{ delete ytCache[k]; throw e; })); };
 const nz=s=>String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/đ/g,'d').replace(/[\(\[（][^\)\]）]*[\)\]）]/g,' ').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 const ALB_BAD=['lyric','lyrics','cover','live','reaction','karaoke','instrumental','remix','sped up','slowed','nightcore','8d','tutorial','歌ってみた','カバー','piano ver','acoustic ver','ver','version','edit','mix','short','tv size','dance practice','performance','teaser','trailer','concert','fan made','fanmade','amv','mad','bootleg','mashup','reverb','bass boosted','loop','1 hour','10 hours'];
 function albScore(t,c){
