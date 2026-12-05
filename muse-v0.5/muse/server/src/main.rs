@@ -1510,6 +1510,7 @@ async fn main() {
         .route("/api/playlists/:id/tracks/:key", axum::routing::delete(pl_remove))
         .route("/api/time", get(time_now))
         .route("/api/invite", post(invite))
+        .route("/api/room/:code", get(room_exists))
         .route("/ws-user", get(ws_user))
         .route("/ws/:room", get(ws_handler))
         .nest_service("/avatars", ServeDir::new(avatar_dir))
@@ -2850,6 +2851,17 @@ async fn handle_socket(socket: WebSocket, room: String, user: User, st: AppState
             }
         });
     }
+}
+
+// GET /api/room/:code -> { exists }: phòng chỉ "có thật" khi đang có người ở trong. Dùng để chặn việc nhập mã bừa
+// rồi vô tình tạo ra một phòng rỗng (phòng được tạo ngầm khi có kết nối WebSocket đầu tiên).
+async fn room_exists(State(st): State<AppState>, headers: HeaderMap, Path(code): Path<String>) -> Result<Json<serde_json::Value>, ApiErr> {
+    let _ = require(&st, &headers)?;
+    let exists = {
+        let g = st.rooms.lock().unwrap();
+        g.get(&code).map(|r| !r.members.is_empty() || r.tx.receiver_count() > 0).unwrap_or(false)
+    };
+    Ok(Json(json!({ "exists": exists })))
 }
 
 // Giờ của server (ms) – client dùng để căn đồng hồ, tránh lệch giờ giữa các máy.
