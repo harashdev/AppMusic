@@ -1632,7 +1632,7 @@ body.skin-custom{--peb:#050507}
     'Mã bạn bè hoặc tên đăng nhập':'Friend code or username','Gửi lời mời':'Send invite','Mã của bạn:':'Your code:','Chép mã':'Copy code','Lời mời kết bạn':'Friend requests',
     'Danh sách bạn bè':'Friends list','Hai bạn đã trở thành bạn bè!':'You’re now friends!','Đã gửi lời mời kết bạn':'Friend request sent','Đã chép mã bạn bè':'Friend code copied',
     'Mã bạn bè':'Friend code','Đã chấp nhận lời mời':'Invite accepted','Chép link':'Copy link','Đã xoá bạn':'Friend removed',
-    'Link phòng':'Room link','Bạn đang ở phòng này rồi':'You’re already in this room','Đã tham gia phòng':'Joined the room','Mời nghe chung':'Invite to listen together',
+    'Link phòng':'Room link','Bạn đang ở phòng này rồi':'You’re already in this room','Không tìm thấy phòng này':'Room not found','Đã tham gia phòng':'Joined the room','Mời nghe chung':'Invite to listen together',
     'Chấp nhận':'Accept','Từ chối':'Decline','Đang chờ':'Pending','Huỷ':'Cancel','Không có lời mời nào.':'No invites.','Xem hồ sơ':'View profile','Mời nghe':'Invite to listen',
     'Chưa có bạn bè nào. Hãy gửi lời mời bằng mã bạn bè ở trên.':'No friends yet. Send an invite using a friend code above.','Mời':'Invite','Xem':'View','Bỏ qua':'Dismiss','Tham gia':'Join',
     'Đang online':'Online','Chưa có bạn bè nào.':'No friends yet.','Quản lý':'Manage',
@@ -4143,7 +4143,7 @@ function openPendingUser(){
 function showBigCard(u,mine){
   document.querySelectorAll('.pcpop,.pop,.pcov').forEach(x=>x.remove());
   const ov=document.createElement('div'); ov.className='pcov'; ov.setAttribute('role','dialog'); ov.setAttribute('aria-label','Hồ sơ '+(u.display_name||''));
-  const extra=`<div class="pc-st"><div><b id="pcvS1">–</b><span>Fan</span></div></div><div class="pc-lv"></div><div class="pc-act">${guest?'':'<button class="pri big" data-x="page">Trang chủ</button>'}${mine?'<button class="out sm" data-x="edit">Chỉnh sửa hồ sơ</button>':''}</div>`;
+  const extra=`<div class="pc-st"><div><b id="pcvS1">–</b><span>Fan</span></div></div><div class="pc-act">${guest?'':'<button class="pri big" data-x="page">Trang chủ</button>'}${mine?'<button class="out sm" data-x="edit">Chỉnh sửa hồ sơ</button>':''}</div>`;
   ov.innerHTML=profileCard(u,{extra,full:false,mine,big:true});
   const card=ov.firstElementChild; card.insertAdjacentHTML('beforeend','<button class="pcov-x" data-x="close" aria-label="Đóng">✕</button>');
   const close=()=>{ document.removeEventListener('keydown',onKey,true); ov.remove(); };
@@ -4168,7 +4168,6 @@ function showBigCard(u,mine){
     else if(act==='edit'){ close(); go('profile'); } };
   document.body.appendChild(ov);
   api('/api/fans/'+u.id).then(r=>{ const el=ov.querySelector('#pcvS1'); if(el) el.textContent=String(+r.n||0); },()=>{});
-  try{ fillLevel(ov,u); }catch{}
 }
 function showProfilePop(u,anchor,mine){
   document.querySelectorAll('.pcpop,.pop').forEach(x=>x.remove());
@@ -5185,7 +5184,11 @@ const pages={
     <div class="panel"><h3 style="margin-top:0">Chat phòng</h3><div id="chat"></div>
       <div class="row"><input id="msg" placeholder="Nhắn gì đó…"><button id="send" class="pri">Gửi</button></div></div></div>`;
     $('#cpCode').onclick=async()=>{ try{ await navigator.clipboard.writeText(room); notify('Đã chép mã phòng'); }catch{ await askText('Mã phòng',room); } };
-    const doJoin=()=>{ const r=parseRoom($('#joinCode').value); if(!r){ notify('Mã hoặc link phòng không hợp lệ'); return; } switchRoom(r); };
+    const doJoin=async()=>{ const r=parseRoom($('#joinCode').value); if(!r){ notify('Mã hoặc link phòng không hợp lệ'); return; }
+      if(r===room){ notify('Bạn đang ở phòng này rồi'); return; }
+      // Chỉ vào phòng đang có người; nhập bừa thì báo không tìm thấy thay vì tự tạo phòng rỗng.
+      try{ const x=await api('/api/room/'+encodeURIComponent(r)); if(x&&x.exists===false){ notify('Không tìm thấy phòng này'); return; } }catch{}
+      switchRoom(r); };
     $('#joinBtn').onclick=doJoin; $('#joinCode').onkeydown=e=>{ if(e.key==='Enter') doJoin(); };
     $('#goFriends').onclick=()=>go('friends');
     $('#send').onclick=()=>{ const t=$('#msg').value.trim(); if(t){ send({type:'chat',text:t}); $('#msg').value=''; } };
