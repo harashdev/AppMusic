@@ -40,19 +40,19 @@ struct Room {
     // "open" = ai cũng điều khiển được, "request" = người khác phải xin chủ phòng, "listen" = chỉ chủ phòng điều khiển.
     host: Option<i64>,
     mode: String,
-    names: HashMap<i64, String>,
+    names: HashMap<i64, serde_json::Value>, // {name, avatar, username} của người đang trong phòng
     // Hàng đợi/playlist mà từng người đang để sẵn (tin nhắn "queue" gần nhất), gửi lại cho người mới vào.
     queues: HashMap<i64, String>,
 }
 
 fn room_info(r: &Room) -> String {
-    let mut ms: Vec<(i64, String)> = r.members.keys().map(|id| (*id, r.names.get(id).cloned().unwrap_or_default())).collect();
+    let mut ms: Vec<(i64, serde_json::Value)> = r.members.keys().map(|id| (*id, r.names.get(id).cloned().unwrap_or(json!({})))).collect();
     ms.sort_by_key(|m| m.0);
     json!({
         "type": "room",
         "host": r.host,
         "mode": r.mode,
-        "members": ms.into_iter().map(|(id, name)| json!({ "id": id, "name": name })).collect::<Vec<_>>(),
+        "members": ms.into_iter().map(|(id, name)| json!({ "id": id, "name": name["name"], "avatar": name["avatar"], "username": name["username"] })).collect::<Vec<_>>(),
     })
     .to_string()
 }
@@ -2811,7 +2811,7 @@ async fn handle_socket(socket: WebSocket, room: String, user: User, st: AppState
         });
         let first = !r.members.contains_key(&user.id);
         *r.members.entry(user.id).or_insert(0) += 1;
-        r.names.insert(user.id, user.display_name.clone());
+        r.names.insert(user.id, json!({ "name": user.display_name, "avatar": user.avatar, "username": user.username }));
         if r.host.map(|h| !r.members.contains_key(&h)).unwrap_or(true) {
             r.host = Some(user.id);
         }
