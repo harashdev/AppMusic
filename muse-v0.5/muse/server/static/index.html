@@ -7395,7 +7395,10 @@ let dlAllBusy=false;
 async function downloadAll(list,name){
   list=(list||[]).filter(Boolean); if(!list.length){ notify('Không có bài nào để tải'); return; }
   if(dlAllBusy){ notify('Đang tải danh sách, vui lòng chờ…'); return; }
-  if(!(await askConfirm('Tải '+list.length+' bài trong "'+(name||'danh sách')+'" về máy?','Tải về'))) return;
+  /* Dựng câu đúng ngôn ngữ ngay tại nguồn (không đẩy qua bộ dịch tự động, vì nó dịch từng cụm nên dễ ra câu nửa Việt nửa Anh). */
+  const en=window.BB_LANG==='en', n=list.length;
+  const cmsg=en?'Download '+n+' '+(n===1?'song':'songs')+' in "'+(name||'this list')+'" to this device?':'Tải '+n+' bài trong "'+(name||'danh sách')+'" về máy?';
+  if(!(await askConfirm(cmsg,en?'Download':'Tải về'))) return;
   dlAllBusy=true;
   try{
     notify('Đã thêm '+list.length+' bài vào danh sách tải xuống');
