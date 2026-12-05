@@ -2895,6 +2895,27 @@ async fn invite(State(st): State<AppState>, headers: HeaderMap, Json(r): Json<In
     if !is_friend {
         return Err((StatusCode::FORBIDDEN, "Người này chưa là bạn của bạn".into()));
     }
+    // Bạn đã ở trong chính phòng này rồi thì không mời nữa (chặn spam lời mời).
+    let already_in = {
+        let g = st.rooms.lock().unwrap();
+        g.get(&r.room).map(|rm| rm.members.get(&r.friend_id).copied().unwrap_or(0) > 0).unwrap_or(false)
+    };
+    if already_in {
+        return Err((StatusCode::CONFLICT, "Bạn ấy đã ở trong phòng rồi".into()));
+    }
+    // Giãn cách phía server: mỗi cặp (người mời → người được mời) tối thiểu 15 giây một lời mời, client không lách được.
+    {
+        static LAST: std::sync::OnceLock<Mutex<HashMap<(i64, i64), std::time::Instant>>> = std::sync::OnceLock::new();
+        let mut m = LAST.get_or_init(|| Mutex::new(HashMap::new())).lock().unwrap();
+        let now = std::time::Instant::now();
+        m.retain(|_, t| now.duration_since(*t) < Duration::from_secs(60));
+        if let Some(t) = m.get(&(user.id, r.friend_id)) {
+            if now.duration_since(*t) < Duration::from_secs(15) {
+                return Err((StatusCode::TOO_MANY_REQUESTS, "Bạn vừa mời người này rồi, đợi vài giây nhé".into()));
+            }
+        }
+        m.insert((user.id, r.friend_id), now);
+    }
     let tx = st.notify.lock().unwrap().get(&r.friend_id).cloned();
     let msg = json!({ "type": "invite", "from": user.display_name, "avatar": user.avatar, "room": r.room }).to_string();
     match tx {
