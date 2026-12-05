@@ -1539,6 +1539,12 @@ body.skin-custom{--peb:#050507}
   if(L==='vi') return;
 
   const EN_EXACT={
+    'Chủ phòng:':'Host:','chủ phòng':'host','Của bạn':'Yours','Đang phát':'Now playing','Quyền điều khiển':'Control permission','Quyền điều khiển:':'Control permission:',
+    'Bạn bè tùy ý điều khiển':'Friends can control freely','Bạn bè cần xin phép chủ phòng':'Friends must ask the host','Chỉ nghe nhạc của chủ phòng':'Listen only to the host’s music',
+    'Đã gửi yêu cầu cho chủ phòng':'Request sent to the host','Chủ phòng không cho điều khiển nhạc – bạn chỉ nghe thôi':'The host doesn’t allow controlling the music – you can only listen',
+    'Chủ phòng đã đồng ý':'The host accepted','Chủ phòng từ chối yêu cầu':'The host declined your request','Đồng ý':'Accept',
+    'muốn tạm dừng nhạc':'wants to pause the music','muốn phát tiếp':'wants to resume','muốn chuyển bài tiếp theo':'wants to skip to the next song','muốn về bài trước':'wants to go to the previous song','muốn tua nhạc':'wants to seek','muốn điều khiển nhạc':'wants to control the music',
+    '– mọi người trong phòng nghe đồng bộ.':'– everyone in the room listens in sync.','Chưa ai để sẵn bài nào.':'Nobody has lined up any songs yet.',
     'Chi tiết':'Details',
     'Danh sách':'List',
     'Kênh':'Channels',
@@ -1727,6 +1733,8 @@ body.skin-custom{--peb:#050507}
 
   const plural=(n,a,b)=>n+' '+(+n===1?a:b);
   const EN_RULES=[
+    [/^muốn phát bài “(.*)”$/,(m)=>'wants to play “'+m[1]+'”'],
+    [/^Quyền điều khiển: (.+)$/,(m)=>'Control permission: '+tr(m[1])],
     [/^Đang tải (\d+)%$/,(m)=>'Downloading '+m[1]+'%'],
     [/^Xong · (.+)$/,(m)=>'Done · '+m[1]],
     [/^Lỗi: (.+)$/,(m)=>'Error: '+(m[1]==='không rõ'?'unknown':m[1])],
@@ -5199,8 +5207,8 @@ const pages={
     if(guest) return guestCta(m,'Nghe cùng nhau');
     m.innerHTML=`<h2>Nghe cùng nhau</h2>
     <div class="two"><div class="panel"><h3 style="margin-top:0">Phòng hiện tại</h3>
-      <div>Mã phòng: <b>${esc(room)}</b> <small>– mọi người trong phòng nghe đồng bộ và cùng điều khiển.</small></div>
-      <div class="row" style="margin-top:10px"><button class="pri" id="cpCode">Chép mã phòng</button></div></div>
+      <div>Mã phòng: <b>${esc(room)}</b> <small>– mọi người trong phòng nghe đồng bộ.</small></div>
+      <div class="row" style="margin-top:10px"><button class="pri" id="cpCode">Chép mã phòng</button></div><div id="roomPerm"></div></div>
     <div class="panel"><h3 style="margin-top:0">Tham gia phòng</h3>
       <small>Nhập mã phòng hoặc dán link phòng mà bạn bè gửi.</small>
       <div class="row" style="margin-top:8px"><input id="joinCode" placeholder="Mã phòng hoặc link phòng"><button class="pri" id="joinBtn">Tham gia</button></div></div></div>
@@ -5218,7 +5226,7 @@ const pages={
     $('#goFriends').onclick=()=>go('friends');
     $('#send').onclick=()=>{ const t=$('#msg').value.trim(); if(t){ send({type:'chat',text:t}); $('#msg').value=''; } };
     $('#msg').onkeydown=e=>{ if(e.key==='Enter') $('#send').click(); };
-    $('#chat').innerHTML=chatLog.join(''); $('#chat').scrollTop=1e9; loadFriends();
+    $('#chat').innerHTML=chatLog.join(''); $('#chat').scrollTop=1e9; loadFriends(); renderRoomPerm();
   },
   async friends(m){
     if(guest) return guestCta(m,'Bạn bè');
@@ -5744,6 +5752,7 @@ function albSwap(t,v){
   const qk=queue.findIndex(x=>x===t||key(x)===key(t)); if(qk>=0) queue[qk]=nt;
   return nt; }
 function userPlay(t){
+  if(!canCtl()){ ctl('play',{track:t&&t.id?slim(t):null}); return; }
   if(!showVideo||!t||t.src!=='yt'||t.fromVid||(!t.alb&&isWide(t))){ albSeq++; return userPlay0(t); }
   const my=++albSeq; let shown=false; const tm=setTimeout(()=>{ if(my===albSeq){ shown=true; adminNotify('Đang tìm video…'); } },700);
   Promise.race([albFind(t).catch(()=>null),new Promise(r=>setTimeout(()=>r(undefined),4000))]).then(v=>{ clearTimeout(tm); if(my!==albSeq) return;
@@ -6029,6 +6038,61 @@ async function removeFromPl(t){ await api(`/api/playlists/${curPl}/tracks/${enco
 
 async function wsTicket(){ const r=await api('/api/ws-ticket',{method:'POST'}); return r.ticket; }
 let wsTimer=0, wsBusy=false;
+/* ===== Quyền & hàng đợi chung của phòng nghe cùng nhau =====
+   roomInfo: {host, mode:'open'|'request'|'listen', members:[{id,name}]} do server gửi.
+   roomQs: hàng đợi/playlist mà từng bạn bè đang để sẵn (uid -> {name,tracks}). */
+let roomInfo={host:null,mode:'open',members:[]}; const roomQs=new Map(); let sqSig=null;
+const roomPeers=()=>(roomInfo.members||[]).length>1;
+const isHost=()=>!!me&&roomInfo.host===me.id;
+const roomMode=()=>roomPeers()?(roomInfo.mode||'open'):'open';
+const canCtl=()=>!roomPeers()||isHost()||roomMode()==='open';
+const MODE_LBL={open:'Bạn bè tùy ý điều khiển',request:'Bạn bè cần xin phép chủ phòng',listen:'Chỉ nghe nhạc của chủ phòng'};
+/* Người không có quyền: không được đổi bài / dừng / tua / thay hàng đợi của cả phòng. Chế độ "request" thì gửi yêu cầu cho chủ phòng. */
+function ctl(act,extra){
+  if(canCtl()) return true;
+  if(roomMode()==='request'){ send(Object.assign({type:'req',act},extra||{})); notify('Đã gửi yêu cầu cho chủ phòng'); }
+  else notify('Chủ phòng không cho điều khiển nhạc – bạn chỉ nghe thôi');
+  return false;
+}
+function shareQueue(force){
+  if(!ws||ws.readyState!==1||!me||guest) return;
+  const a=Math.max(0,qi+1), up=(queue||[]).slice(a,a+30).filter(t=>t&&t.id).map(slim), sig=up.map(key).join('|');
+  if(!force&&sig===sqSig) return; sqSig=sig;
+  send({type:'queue',tracks:up});
+}
+setInterval(()=>shareQueue(false),3000);
+function renderRoomPerm(){
+  const b=$('#roomPerm'); if(!b) return;
+  const host=(roomInfo.members||[]).find(x=>x.id===roomInfo.host);
+  let h=`<div style="margin-top:10px"><small>Chủ phòng: <b>${esc(host?host.name:'…')}</b></small></div>`;
+  if(isHost()) h+=`<div class="row" style="margin-top:8px"><small>Quyền điều khiển</small><select id="roomMode">${Object.keys(MODE_LBL).map(k=>`<option value="${k}" ${roomInfo.mode===k?'selected':''}>${MODE_LBL[k]}</option>`).join('')}</select></div>`;
+  else h+=`<div style="margin-top:6px"><small>Quyền điều khiển: <b>${MODE_LBL[roomInfo.mode]||MODE_LBL.open}</b></small></div>`;
+  b.innerHTML=h; const sel=$('#roomMode'); if(sel) sel.onchange=()=>send({type:'mode',mode:sel.value});
+}
+function showReq(m){
+  const L={pause:'muốn tạm dừng nhạc',resume:'muốn phát tiếp',next:'muốn chuyển bài tiếp theo',prev:'muốn về bài trước',seek:'muốn tua nhạc'};
+  const what=m.act==='play'&&m.track?'muốn phát bài “'+(m.track.title||'')+'”':(L[m.act]||'muốn điều khiển nhạc');
+  const t=document.createElement('div'); t.className='toast';
+  t.innerHTML=`<div class="row">${avHtml(m.avatar)}<div><b>${esc(m.from)}</b> ${esc(what)}</div></div><div class="row"><button class="pri">Đồng ý</button><button>Từ chối</button></div>`;
+  const [ok,no]=t.querySelectorAll('button');
+  ok.onclick=()=>{ t.remove(); applyReq(m); send({type:'reqres',to:m.uid,ok:true}); };
+  no.onclick=()=>{ t.remove(); send({type:'reqres',to:m.uid,ok:false}); };
+  pushToast(t,'rq:'+m.uid+':'+m.act,20000);
+}
+/* Chủ phòng đồng ý: tự làm thay. Bài được yêu cầu chỉ chèn vào hàng đợi của chủ phòng, không thay/xóa playlist đang có. */
+function applyReq(m){
+  try{
+    if(m.act==='play'&&m.track&&m.track.id){
+      if(!cur||!queue.length) playList([m.track],0,'Nghe cùng nhau');
+      else if(key(cur)!==key(m.track)){ playNext(m.track); nextTrack(false); }
+    }
+    else if(m.act==='pause'){ if(cur){ setPlaying(false); broadcastState(); updateBar(); } }
+    else if(m.act==='resume'){ if(cur){ setPlaying(true); broadcastState(); updateBar(); } }
+    else if(m.act==='next') nextTrack(false);
+    else if(m.act==='prev') prevTrack();
+    else if(m.act==='seek'&&cur&&isFinite(+m.pos)){ seekTo(+m.pos); broadcastState(); }
+  }catch{}
+}
 async function connect(){
   if(wsBusy||(ws&&(ws.readyState===0||ws.readyState===1))) return;
   clearTimeout(wsTimer); wsBusy=true;
@@ -6039,7 +6103,7 @@ async function connect(){
     let tk; try{ tk=await wsTicket(); }catch{ if(token) wsTimer=setTimeout(connect,3000); return; }
     const sock=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws/'+room+'?ticket='+encodeURIComponent(tk));
     ws=sock;
-    sock.onopen=()=>send({type:'hello'});
+    sock.onopen=()=>{ send({type:'hello'}); sqSig=null; setTimeout(()=>shareQueue(true),400); };
     sock.onmessage=e=>{try{onMsg(JSON.parse(e.data))}catch{}};
     sock.onclose=()=>{ if(ws===sock&&token){ clearTimeout(wsTimer); wsTimer=setTimeout(connect,2000); } };
   } finally { wsBusy=false; }
@@ -6051,7 +6115,22 @@ const sysLine=t=>pushChat(`<div class="sys">${esc(t)}</div>`);
 const presSeen=new Map();
 function presLine(name,what){ const k=name+'|'+what, t=Date.now(); if(t-(presSeen.get(k)||0)<20000) return; presSeen.set(k,t); sysLine(name+' '+what); }
 function onMsg(m){
-  if(m.type==='hello'){ presLine(m.from,'đã vào phòng'); if(cur&&leader) broadcastState(); }
+  if(m.type==='hello'){ presLine(m.from,'đã vào phòng'); if(cur&&leader&&canCtl()) broadcastState(); sqSig=null; shareQueue(true); }
+  else if(m.type==='room'){
+    const old=roomInfo.mode, was=roomPeers();
+    roomInfo={host:m.host,mode:m.mode||'open',members:Array.isArray(m.members)?m.members:[]};
+    for(const u of [...roomQs.keys()]) if(!roomInfo.members.some(x=>x.id===u)) roomQs.delete(u);
+    if(was&&roomPeers()&&old!==roomInfo.mode) sysLine('Quyền điều khiển: '+(MODE_LBL[roomInfo.mode]||''));
+    if(!canCtl()) leader=false;
+    renderRoomPerm(); if(queueActive()) renderQueue();
+  }
+  else if(m.type==='queue'){
+    if(me&&m.uid===me.id) return;
+    if(Array.isArray(m.tracks)&&m.tracks.length) roomQs.set(m.uid,{name:m.from,tracks:m.tracks}); else roomQs.delete(m.uid);
+    if(queueActive()) renderQueue();
+  }
+  else if(m.type==='req'){ if(isHost()&&!isMuted(m.from)) showReq(m); }
+  else if(m.type==='reqres'){ if(me&&m.to===me.id) notify(m.ok?'Chủ phòng đã đồng ý':'Chủ phòng từ chối yêu cầu'); }
   else if(m.type==='leave') presLine(m.from,'đã thoát phòng');
   else if(m.type==='chat') pushChat(`<div><b>${esc(m.from)}:</b> ${esc(m.text)}</div>`);
   else if(m.type==='state'&&m.track){
@@ -6059,15 +6138,15 @@ function onMsg(m){
     leader=false;
     const pos=m.pos+(m.playing?(now()-m.ts)/1000:0);
     if(!cur||key(cur)!==key(m.track)){
-      let i=queue.findIndex(x=>key(x)===key(m.track)); if(i<0){ queue.push(m.track); i=queue.length-1; } qi=i;
-      qname='Nghe cùng nhau'; loadTrack(m.track,m.pos,m.playing,m.ts);
+      // Chỉ nạp bài của phòng để nghe, KHÔNG đụng vào hàng đợi/playlist riêng của mình.
+      loadTrack(m.track,m.pos,m.playing,m.ts);
     } else {
       if(m.playing!==playing) setPlaying(m.playing);
       if(Math.abs(getTime()-pos)>0.4) seekTo(pos);
     }
   }
 }
-function broadcastState(){ leader=true; send({type:'state',cid:CID,track:slim(cur),playing,pos:getTime(),ts:now()}); }
+function broadcastState(){ if(!canCtl()) return; leader=true; send({type:'state',cid:CID,track:slim(cur),playing,pos:getTime(),ts:now()}); }
 async function copyRoomCode(){ try{ await navigator.clipboard.writeText(room); notify('Đã chép mã phòng'); }catch{ await askText('Mã phòng',room); } }
 async function shareTrack(t){
   if(!t) return;
@@ -6093,6 +6172,7 @@ function switchRoom(r){
   if(r===room){ notify('Bạn đang ở phòng này rồi'); return; }
   if(ws){ ws.onclose=null; ws.onmessage=null; try{ ws.close(); }catch{} }
   room=r; leader=false; chatLog.length=0; presSeen.clear(); wsBusy=false;
+  roomInfo={host:null,mode:'open',members:[]}; roomQs.clear(); sqSig=null;
   history.replaceState(null,'','?room='+encodeURIComponent(r));
   setRoomUi(r);
   connect();
@@ -6593,6 +6673,7 @@ function toggleDislike(t){ if(!t||!t.id) return; const o=disGet(), k=key(t), L=l
   notify('Đã ghi nhận: không thích bài này – sẽ ít gợi ý bài tương tự'); updateBar();
   if(cur&&key(cur)===k&&queue.length>1) nextTrack(false); }
 function playList(list,i,name){
+  if(!canCtl()){ const w=list&&list[i]; ctl('play',{track:w&&w.id?slim(w):null}); return; }
   if(blocked(list[i])){ notify('Bài hát có nội dung nhạy cảm – bật "Phát bài hát chứa nội dung nhạy cảm" trong Cài đặt để nghe'); return; }
   const want=list[i];
   // Bấm lại đúng bài đang nghe: KHÔNG tải/phát lại từ đầu, chỉ cập nhật hàng đợi và (nếu đang tạm dừng) phát tiếp.
@@ -6617,6 +6698,7 @@ function curHealthy(){
 const pnAhead=()=>{ let n=0; while(qi+1+n<queue.length&&queue[qi+1+n]&&queue[qi+1+n]._pn) n++; return n; };
 function playNext(t){
   if(!t||!t.id) return;
+  if(!canCtl()){ ctl('play',{track:slim(t)}); return; }
   if(blocked(t)){ notify('Bài hát có nội dung nhạy cảm – bật "Phát bài hát chứa nội dung nhạy cảm" trong Cài đặt để nghe'); return; }
   if(!cur||!queue.length||qi<0||qi>=queue.length){ playList([t],0,''); return; }
   const k=key(t);
@@ -6630,6 +6712,7 @@ function playNext(t){
   try{ warmNext(); }catch{}
 }
 function nextTrack(auto){
+  if(!canCtl()){ if(!auto) ctl('next'); return; }
   if(!queue.length) return;
   if(auto&&rep===2){ seekTo(0); setPlaying(true); broadcastState(); return; }
   let i, tries=0;
@@ -6648,7 +6731,7 @@ function nextTrack(auto){
   autoAdv=!!auto;
   userPlay(queue[qi]);
 }
-function prevTrack(){ if(!queue.length) return; if(getTime()>3){ seekTo(0); broadcastState(); return; } qi=(qi-1+queue.length)%queue.length; userPlay(queue[qi]); }
+function prevTrack(){ if(!canCtl()){ ctl('prev'); return; } if(!queue.length) return; if(getTime()>3){ seekTo(0); broadcastState(); return; } qi=(qi-1+queue.length)%queue.length; userPlay(queue[qi]); }
 setInterval(()=>{
   let mul=1;
   if(S.crossfade&&cur&&playing){
@@ -6672,7 +6755,7 @@ function restorePlayState(){
     queue=Array.isArray(j.q)&&j.q.length?j.q:[j.t]; qi=Number.isInteger(j.qi)?Math.min(Math.max(0,j.qi),queue.length-1):0; qname=String(j.qn||'').replace(/^Kết quả: /,'');
     loadTrack(j.t,+j.pos||0,false); }catch{}
 }
-function onEnded(){ const t=cur; if(leader) nextTrack(true); else setTimeout(()=>{ if(cur===t) nextTrack(true); },3000); }
+function onEnded(){ const t=cur; if(!canCtl()) return; if(leader) nextTrack(true); else setTimeout(()=>{ if(cur===t) nextTrack(true); },3000); }
 function msUpdate(){
   if(!('mediaSession' in navigator)){ nativeSync(true); return; }
   const m=navigator.mediaSession, t=cur;
@@ -6705,6 +6788,7 @@ function nativeSync(meta){
 }
 window.museCmd=function(c,v){
   try{
+    if(!canCtl()&&['play','pause','toggle','next','prev','seek'].includes(c)){ ctl(c==='toggle'?(playing?'pause':'resume'):c==='play'?'resume':c,c==='seek'?{pos:(+v||0)/1000}:undefined); return; }
     if(c==='play'){ if(cur&&!playing){ setPlaying(true); broadcastState(); updateBar(); } }
     else if(c==='pause'){ if(cur&&playing){ setPlaying(false); broadcastState(); updateBar(); } }
     else if(c==='resume'){ if(cur){ setPlaying(true); updateBar(); } }
@@ -6719,16 +6803,16 @@ setInterval(()=>{ if(window.MuseNative&&cur&&playing) nativeSync(); },5000);
 (function msInit(){
   if(!('mediaSession' in navigator)) return;
   const m=navigator.mediaSession, h=(a,f)=>{ try{ m.setActionHandler(a,f); }catch{} };
-  h('play',()=>{ if(cur&&!playing){ setPlaying(true); broadcastState(); updateBar(); } });
-  h('pause',()=>{ if(cur&&playing){ setPlaying(false); broadcastState(); updateBar(); } });
+  h('play',()=>{ if(!canCtl()){ ctl('resume'); return; } if(cur&&!playing){ setPlaying(true); broadcastState(); updateBar(); } });
+  h('pause',()=>{ if(!canCtl()){ ctl('pause'); return; } if(cur&&playing){ setPlaying(false); broadcastState(); updateBar(); } });
   h('previoustrack',()=>prevTrack()); h('nexttrack',()=>nextTrack(false));
-  h('seekto',d=>{ if(cur&&d&&isFinite(d.seekTime)){ seekTo(d.seekTime); broadcastState(); } });
-  h('seekbackward',d=>{ if(cur){ seekTo(Math.max(0,getTime()-((d&&d.seekOffset)||10))); broadcastState(); } });
-  h('seekforward',d=>{ if(cur){ const du=getDur(); seekTo(Math.min(du||1e9,getTime()+((d&&d.seekOffset)||10))); broadcastState(); } });
+  h('seekto',d=>{ if(!canCtl()){ ctl('seek',{pos:d&&d.seekTime}); return; } if(cur&&d&&isFinite(d.seekTime)){ seekTo(d.seekTime); broadcastState(); } });
+  h('seekbackward',d=>{ if(!canCtl()){ ctl('seek'); return; } if(cur){ seekTo(Math.max(0,getTime()-((d&&d.seekOffset)||10))); broadcastState(); } });
+  h('seekforward',d=>{ if(!canCtl()){ ctl('seek'); return; } if(cur){ const du=getDur(); seekTo(Math.min(du||1e9,getTime()+((d&&d.seekOffset)||10))); broadcastState(); } });
   setInterval(()=>{ if(window.MuseNative&&cur&&playing) nativeSync(); },5000);
   setInterval(()=>{ try{ const du=getDur(); if(cur&&du&&isFinite(du)&&m.setPositionState) m.setPositionState({duration:du,position:Math.min(Math.max(0,getTime()),du),playbackRate:1}); }catch{} },1000);
 })();
-$('#pp').onclick=()=>{ if(!cur) return; setPlaying(!playing); broadcastState(); };
+$('#pp').onclick=()=>{ if(!cur) return; if(!canCtl()){ ctl(playing?'pause':'resume'); return; } setPlaying(!playing); broadcastState(); };
 $('#bNext').onclick=()=>nextTrack(false); $('#bPrev').onclick=prevTrack;
 /* ===== [PERF PATCH] Chỉ THÊM, không sửa code cũ. Dán ngay sau dòng: $('#bNext').onclick=()=>nextTrack(false); $('#bPrev').onclick=prevTrack; =====
    1) Home: giới hạn 3 request danh sách chạy cùng lúc (Render gói Free rất yếu), tạm nhường chỗ ~2.5s sau khi bấm phát nhạc.
@@ -7335,7 +7419,7 @@ function dlDetRender(){
   if(dimg) dimg.onerror=()=>{ dimg.onerror=null; offCoverUrl(dlDetKey).then(u=>{ if(u) dimg.src=u; else dimg.style.display='none'; }); };
   if(isLoc(cur)&&!cur.image){ offCoverUrl(dlDetKey).then(u=>{ if(u){ cov.src=u; if(dimg) dimg.src=u; ddLoadPal(dd,u,palTok); } else if(dimg) dimg.style.display='none'; }); } // nhạc từ máy: bìa nằm trong kho offline
   sk.oninput=()=>sk.style.setProperty('--p',sk.value/10+'%');
-  sk.onchange=()=>{ const d=getDur(); if(d){ seekTo(d*sk.value/1000); broadcastState(); } };
+  sk.onchange=()=>{ const d=getDur(); if(d){ if(!canCtl()){ ctl('seek',{pos:d*sk.value/1000}); return; } seekTo(d*sk.value/1000); broadcastState(); } };
   vr.oninput=()=>{ vol=vr.value/100; LS.set('vol',vol); applyVol(); };
   dd.onclick=e=>{ const b=e.target.closest('[data-dd]'); if(!b) return; const a=b.dataset.dd;
     if(a==='menu') ddMenu();
@@ -7346,11 +7430,11 @@ function dlDetRender(){
     else if(a==='prev') prevTrack();
     else if(a==='shuf') $('#bShuf').click();
     else if(a==='vol') $('#bVol').click();
-    else if(a==='stop'){ setPlaying(false); seekTo(0); broadcastState(); }
+    else if(a==='stop'){ if(!canCtl()){ ctl('pause'); return; } setPlaying(false); seekTo(0); broadcastState(); }
     else if(a==='det'||a==='lyr') dlDetSetTab(dd,a)
     else if(a==='max'){ const p=winCmd('win_toggle_fullscreen'); if(p) p.catch(toggleBrowserFs); else toggleBrowserFs(); } };
   dd.classList.toggle('dd-tab-lyr',dlDetTab==='lyr');
-  const lb=$('#ddLyr'); if(lb) lb.onclick=e=>{ const d=e.target.closest('[data-k]'); if(d&&lyrLines){ seekTo(lyrLines[+d.dataset.k].t); broadcastState(); } };
+  const lb=$('#ddLyr'); if(lb) lb.onclick=e=>{ const d=e.target.closest('[data-k]'); if(d&&lyrLines){ if(!canCtl()){ ctl('seek',{pos:lyrLines[+d.dataset.k].t}); return; } seekTo(lyrLines[+d.dataset.k].t); broadcastState(); } };
   if(dlDetTab==='lyr') dlDetLyrics();
   dlDetTick();
 }
@@ -7430,7 +7514,7 @@ $('#seek').onpointerdown=e=>{ seeking=true; try{ e.target.setPointerCapture(e.po
 ['pointerup','pointercancel','lostpointercapture'].forEach(ev=>$('#seek').addEventListener(ev,()=>{ seekEndAt=Date.now(); }));
 $('#seek').addEventListener('click',e=>e.stopPropagation());
 $('#seek').oninput=e=>{ e.target.style.setProperty('--p',e.target.value/10+'%'); if(eng==='yt') ytHideNow(true,4500); };
-$('#seek').onchange=e=>{ seeking=false; const d=getDur(); if(d){ seekTo(d*e.target.value/1000); broadcastState(); } };
+$('#seek').onchange=e=>{ seeking=false; const d=getDur(); if(d){ if(!canCtl()){ ctl('seek',{pos:d*e.target.value/1000}); return; } seekTo(d*e.target.value/1000); broadcastState(); } };
 (function(){
   const m=$('#main'), mq=matchMedia('(max-width:700px)'); let pin=null;
   const apply=()=>{
@@ -7551,7 +7635,7 @@ new MutationObserver(m=>{ if(m.some(x=>x.addedNodes.length)) pwEnhance(); }).obs
   const show=()=>{ vc.classList.add('show'); clearTimeout(hideTm); if(!hov) hideTm=setTimeout(()=>vc.classList.remove('show'),2500); };
   const hide=()=>{ clearTimeout(hideTm); vc.classList.remove('show'); };
   const act=fn=>e=>{ e.stopPropagation(); if(cur) fn(); show(); };
-  const skip=d=>{ const du=getDur(); seekTo(Math.max(0,Math.min(du?du-0.3:1e9,getTime()+d))); broadcastState(); };
+  const skip=d=>{ if(!canCtl()){ ctl('seek'); return; } const du=getDur(); seekTo(Math.max(0,Math.min(du?du-0.3:1e9,getTime()+d))); broadcastState(); };
   $('#vcBack').onclick=act(()=>skip(-5));
   $('#vcFwd').onclick=act(()=>skip(5));
   vc.addEventListener('click',e=>{ if(e.target!==vc) return; if(e.pointerType==='mouse'||hov){ show(); return; } if(vc.classList.contains('show')) hide(); else show(); });
@@ -7667,8 +7751,29 @@ async function renderComments(){
   try{ draw(await api('/api/comments?key='+encodeURIComponent(k))); }
   catch(e){ if(seq===cmSeq) box.innerHTML='<p style="opacity:.8">Không tải được bình luận.</p>'; }
 }
+/* Trong phòng có bạn: "Tiếp theo" hiện nhạc từng người đang để sẵn (hàng đợi/playlist của họ), không phải hàng đợi riêng của mình. */
+function renderRoomQueue(q){
+  const mine=queue.slice(Math.max(0,qi+1),Math.max(0,qi+1)+30).filter(t=>t&&t.id);
+  const secs=[]; if(mine.length) secs.push({uid:me.id,name:'Của bạn',tracks:mine,me:true});
+  (roomInfo.members||[]).forEach(mm=>{ if(me&&mm.id===me.id) return; const r=roomQs.get(mm.id); if(r&&r.tracks.length) secs.push({uid:mm.id,name:mm.name,tracks:r.tracks,host:mm.id===roomInfo.host}); });
+  secs.sort((a,b)=>(b.host?1:0)-(a.host?1:0)); secs.sort((a,b)=>(b.me?1:0)-(a.me?1:0));
+  const total=secs.reduce((n,x)=>n+x.tracks.length,0), ck=cur?key(cur):'';
+  const row=(t,u,i)=>`<div class="qi ${key(t)===ck?'act':''}" data-qs="${u}" data-qt="${i}"><img src="${esc(thumb(t.image,96))}" alt=""><div class="qm"><div>${esc(t.title)}</div><small>${esc(t.artist)}</small></div></div>`;
+  q.innerHTML=`<div class="qh"><b>Tiếp theo · ${total} bài</b></div>`
+    +(cur?`<div class="qh" style="padding:2px 0 4px"><small style="opacity:.75">Đang phát</small></div>`+row(cur,'cur',0):'')
+    +(secs.length?secs.map(x=>`<div class="qh" style="padding:10px 0 4px"><small style="opacity:.75">${x.me?'Của bạn':esc(x.name)+(x.host?' <span>(chủ phòng)</span>':'')}</small></div>`+x.tracks.map((t,i)=>row(t,x.uid,i)).join('')).join('')
+      :'<p style="opacity:.8">Chưa ai để sẵn bài nào.</p>');
+  q.querySelectorAll('[data-qs]').forEach(el=>el.onclick=()=>{
+    const u=el.dataset.qs; if(u==='cur') return; const i=+el.dataset.qt, sec=secs.find(x=>String(x.uid)===u); const t=sec&&sec.tracks[i]; if(!t) return;
+    if(!canCtl()){ ctl('play',{track:slim(t)}); return; }
+    if(sec.me){ qi=Math.max(0,qi+1)+i; userPlay(queue[qi]); }
+    else if(!cur||!queue.length) playList([t],0,'Nghe cùng nhau');
+    else if(key(cur)!==key(t)){ playNext(t); nextTrack(false); }
+    renderQueue(); });
+}
 function renderQueue(){
   const q=$('#vQ'); if(!q) return;
+  if(roomPeers()&&me) return renderRoomQueue(q);
   q.innerHTML=`<div class="qh"><b>Tiếp theo · ${queue.length} bài</b><button id="qClr">Xoá</button></div>`+
    (queue.length?queue.map((t,i)=>`<div class="qi ${i===qi?'act':''}" data-qi="${i}"><img src="${esc(thumb(t.image,96))}" alt=""><div class="qm"><div>${esc(t.title)}</div><small>${esc(t.artist)}</small></div></div>`).join(''):'<p style="opacity:.8">Chưa có bài nào trong hàng đợi.</p>');
   q.querySelectorAll('[data-qi]').forEach(el=>el.onclick=()=>{ qi=+el.dataset.qi; userPlay(queue[qi]); renderQueue(); });
@@ -7719,7 +7824,7 @@ async function openLyrics(){
   else body.innerHTML='<div class="plain">'+esc(txt).replace(/\n/g,'<br>')+'</div>';
   const k=curLine(getTime()); if(lyrLines&&k>=0) hiLyric(k);
 }
-$('#lyrBody').addEventListener('click',e=>{ const d=e.target.closest('[data-k]'); if(d&&lyrLines){ seekTo(lyrLines[+d.dataset.k].t); broadcastState(); } });
+$('#lyrBody').addEventListener('click',e=>{ const d=e.target.closest('[data-k]'); if(d&&lyrLines){ if(!canCtl()){ ctl('seek',{pos:lyrLines[+d.dataset.k].t}); return; } seekTo(lyrLines[+d.dataset.k].t); broadcastState(); } });
 function hiLyric(k){
   const body=$('#lyrBody'); const old=body.querySelector('.cur'); const el=body.querySelector(`[data-k="${k}"]`);
   if(el&&el!==old){ old&&old.classList.remove('cur'); el.classList.add('cur'); body.scrollTop=el.offsetTop-body.clientHeight/2+el.offsetHeight/2; }
