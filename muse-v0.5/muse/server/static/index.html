@@ -1539,7 +1539,7 @@ body.skin-custom{--peb:#050507}
   if(L==='vi') return;
 
   const EN_EXACT={
-    'Chủ phòng:':'Host:','chủ phòng':'host','Của bạn':'Yours','Đang phát':'Now playing','Quyền điều khiển':'Control permission','Quyền điều khiển:':'Control permission:',
+    'Chủ phòng:':'Host:','(chủ phòng)':'(host)','Xem hồ sơ':'View profile','chủ phòng':'host','Của bạn':'Yours','Đang phát':'Now playing','Quyền điều khiển':'Control permission','Quyền điều khiển:':'Control permission:',
     'Bạn bè tùy ý điều khiển':'Friends can control freely','Bạn bè cần xin phép chủ phòng':'Friends must ask the host','Chỉ nghe nhạc của chủ phòng':'Listen only to the host’s music',
     'Đã gửi yêu cầu cho chủ phòng':'Request sent to the host','Chủ phòng không cho điều khiển nhạc – bạn chỉ nghe thôi':'The host doesn’t allow controlling the music – you can only listen',
     'Chủ phòng đã đồng ý':'The host accepted','Chủ phòng từ chối yêu cầu':'The host declined your request','Đồng ý':'Accept',
@@ -1733,6 +1733,7 @@ body.skin-custom{--peb:#050507}
 
   const plural=(n,a,b)=>n+' '+(+n===1?a:b);
   const EN_RULES=[
+    [/^Đang trong phòng · (\d+)$/,(m)=>'In the room · '+m[1]],
     [/^muốn phát bài “(.*)”$/,(m)=>'wants to play “'+m[1]+'”'],
     [/^Quyền điều khiển: (.+)$/,(m)=>'Control permission: '+tr(m[1])],
     [/^Đang tải (\d+)%$/,(m)=>'Downloading '+m[1]+'%'],
@@ -6067,7 +6068,11 @@ function renderRoomPerm(){
   let h=`<div style="margin-top:10px"><small>Chủ phòng: <b>${esc(host?host.name:'…')}</b></small></div>`;
   if(isHost()) h+=`<div class="row" style="margin-top:8px"><small>Quyền điều khiển</small><select id="roomMode">${Object.keys(MODE_LBL).map(k=>`<option value="${k}" ${roomInfo.mode===k?'selected':''}>${MODE_LBL[k]}</option>`).join('')}</select></div>`;
   else h+=`<div style="margin-top:6px"><small>Quyền điều khiển: <b>${MODE_LBL[roomInfo.mode]||MODE_LBL.open}</b></small></div>`;
-  b.innerHTML=h; const sel=$('#roomMode'); if(sel) sel.onchange=()=>send({type:'mode',mode:sel.value});
+  const ms=roomInfo.members||[];
+  h=`<div style="margin-top:10px"><small>Đang trong phòng · ${ms.length}</small></div><div class="row" style="flex-wrap:wrap;gap:8px;margin-top:6px">`
+    +ms.map(x=>`<button class="rmem" data-un="${esc(x.username||'')}" title="Xem hồ sơ" style="display:flex;align-items:center;gap:6px;padding:4px 10px 4px 4px;border-radius:99px">${avHtml(x.avatar)}<span>${esc(x.name)}${x.id===roomInfo.host?' <small>(chủ phòng)</small>':''}</span></button>`).join('')+'</div>'+h;
+  b.innerHTML=h; b.querySelectorAll('.rmem').forEach(el=>el.onclick=()=>{ if(el.dataset.un) openUserCard(el.dataset.un); });
+  const sel=$('#roomMode'); if(sel) sel.onchange=()=>send({type:'mode',mode:sel.value});
 }
 function showReq(m){
   const L={pause:'muốn tạm dừng nhạc',resume:'muốn phát tiếp',next:'muốn chuyển bài tiếp theo',prev:'muốn về bài trước',seek:'muốn tua nhạc'};
