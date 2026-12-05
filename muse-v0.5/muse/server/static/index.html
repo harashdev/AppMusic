@@ -196,6 +196,8 @@ body.has-cur #main{padding-bottom:116px}
 .cvw{position:relative;border-radius:8px;overflow:hidden;aspect-ratio:1;background:#ffffff0d}
 .card.wide .cvw{aspect-ratio:16/9}
 .cvw>img{width:100%;height:100%;object-fit:cover}
+.rowerr{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 16px;margin:4px 0;border-radius:12px;background:var(--hover);font-size:14px;line-height:1.4}
+.rowerr span{flex:1;min-width:200px}
 .jbx{position:absolute;top:8px;right:8px;width:28px;height:28px;border-radius:8px;padding:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.55);color:#fff;border:1px solid rgba(255,255,255,.14);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);opacity:0;transform:translateY(-4px);transition:opacity .15s,transform .15s,background .15s;z-index:2}
 .jbx .i{width:14px;height:14px}
 .card:hover .jbx,.card:focus-within .jbx{opacity:1;transform:none}
@@ -1545,7 +1547,7 @@ body.skin-custom{--peb:#050507}
   if(L==='vi') return;
 
   const EN_EXACT={
-    'Chủ phòng:':'Host:','Gỡ khỏi Tiếp tục nghe':'Remove from Jump back in','Không tìm thấy người dùng':'User not found','Xem tất cả':'View all','Đóng':'Close','(chủ phòng)':'(host)','Xem hồ sơ':'View profile','chủ phòng':'host','Của bạn':'Yours','Đang phát':'Now playing','Quyền điều khiển':'Control permission','Quyền điều khiển:':'Control permission:',
+    'Chủ phòng:':'Host:','Thử lại':'Try again','Không kết nối được tới máy chủ nhạc.':'Can’t reach the music server.','Không tải được bài nào cho mục này. Có thể chưa kết nối được YouTube Music.':'Couldn’t load any songs for this section. YouTube Music may be unreachable.','Không kết nối được YouTube Music. Hãy thử lại sau.':'Can’t reach YouTube Music. Please try again later.','Không tìm thấy kết quả. Thử từ khoá khác, dán link YouTube, hoặc thử lại nếu máy chủ nhạc đang lỗi.':'No results found. Try another keyword, paste a YouTube link, or try again if the music server is down.','Gỡ khỏi Tiếp tục nghe':'Remove from Jump back in','Không tìm thấy người dùng':'User not found','Xem tất cả':'View all','Đóng':'Close','(chủ phòng)':'(host)','Xem hồ sơ':'View profile','chủ phòng':'host','Của bạn':'Yours','Đang phát':'Now playing','Quyền điều khiển':'Control permission','Quyền điều khiển:':'Control permission:',
     'Bạn bè tùy ý điều khiển':'Friends can control freely','Bạn bè cần xin phép chủ phòng':'Friends must ask the host','Chỉ nghe nhạc của chủ phòng':'Listen only to the host’s music',
     'Đã gửi yêu cầu cho chủ phòng':'Request sent to the host','Chủ phòng không cho điều khiển nhạc – bạn chỉ nghe thôi':'The host doesn’t allow controlling the music – you can only listen',
     'Chủ phòng đã đồng ý':'The host accepted','Chủ phòng từ chối yêu cầu':'The host declined your request','Đồng ý':'Accept',
@@ -2266,6 +2268,9 @@ function guestCta(m,title){
 
 const NET_ERR='Không kết nối được máy chủ (server đang tắt hoặc file tải lên quá lớn)';
 const errTxt=e=>(e&&e.net)?'':String((e&&e.message)||e||'');
+/* Lỗi mạng (e.net) thì errTxt rỗng → trước đây để trống trơn. Giờ luôn có câu báo + nút thử lại. */
+const errMsg=e=>errTxt(e)||'Không kết nối được tới máy chủ nhạc.';
+const retryBox=msg=>`<div class="rowerr"><span>${esc(msg)}</span><button class="out" data-retry="1">Thử lại</button></div>`;
 async function api(path,opt={}){
   if(guest){ const p=path.split('?')[0];
     if(GUEST_LOCAL.test(p)) return guestApi(p,opt);
@@ -4529,6 +4534,7 @@ $('#main').addEventListener('click',e=>{
   if(ti){ const l=lists[ti.dataset.ti], x=l&&l[+ti.dataset.i]; if(x){ tiFrom=page==='bestartists'?'bestartists':'home'; go('thisis',{...x,auto:!!e.target.closest('.pl')}); } return; }
   const en=e.target.closest('[data-ent]');
   if(en){ const l=lists[en.dataset.ent], x=l&&l[+en.dataset.i]; if(x) go('ybrowse',x); return; }
+  if(e.target.closest('[data-retry]')){ for(const k of Object.keys(ytCache)) delete ytCache[k]; go(page,page==='search'?lastQ:undefined); return; }
   const jbx=e.target.closest('.jbx');
   if(jbx){ const c=jbx.closest('[data-jb]'); let nm=''; try{ nm=decodeURIComponent(c.dataset.jb); }catch{ nm=c.dataset.jb; }
     LS.set(jumpKey(),JSON.stringify(jumpGet().filter(x=>x.n!==nm))); syncDirty('jump');
@@ -5177,11 +5183,12 @@ const pages={
       if(ci===0&&art&&r.length<(isNew?minN:6)){ el2.closest('.sec').remove(); return; }
       if(homeShuf) r=seededShuffle(r,homeSeed+i);
       let items=r.slice(0,20);
+      if(!items.length&&!art){ el2.innerHTML=retryBox('Không tải được bài nào cho mục này. Có thể chưa kết nối được YouTube Music.'); return; }
       if(ci===0&&!tgMode&&i===qpIdx&&r.length>=14){ fillQuick(r.slice(0,12)); items=r.slice(12,30); }
       el2.innerHTML=gridHtml(items,nm);
       const a=el2.closest('.sec').querySelector('.more[hidden]'); if(a){ a.dataset.hp=Object.keys(lists).pop(); a.dataset.sh='0'; a.hidden=false; }
-      markNow(); }catch(e){ homeFail++; const sc=el&&el.closest('.sec'); if(sc) sc.remove(); else if(el) el.remove();
-        if(homeFail>=secs.length&&!document.querySelector('#main .sec .grid')){ const mm=$('#main'); if(mm&&!mm.querySelector('#homeOff')) mm.insertAdjacentHTML('beforeend','<p class="empty" id="homeOff">Không kết nối được YouTube Music. Hãy thử lại sau.</p>'); } } });
+      markNow(); }catch(e){ if(!art&&el){ el.innerHTML=retryBox(errMsg(e)); return; } homeFail++; const sc=el&&el.closest('.sec'); if(sc) sc.remove(); else if(el) el.remove();
+        if(homeFail>=secs.length&&!document.querySelector('#main .sec .grid')){ const mm=$('#main'); if(mm&&!mm.querySelector('#homeOff')) mm.insertAdjacentHTML('beforeend','<div id="homeOff">'+retryBox('Không kết nối được YouTube Music. Hãy thử lại sau.')+'</div>'); } } });
   },
   async mix(m){
     const draw=p=>{
@@ -5799,7 +5806,7 @@ async function runSearch(q,fill){
   if(!id||q.length>11){
     const ctl=new AbortController(); sCtl=ctl; lastSQ=q;
     try{ const r=await ytSearchF(q,f,ctl.signal); out=out.concat(r.tracks); ents=r.entities; }
-    catch(e){ if(e&&e.aborted) return; if(!out.length&&my===sTok){ box.innerHTML=`<p class="empty">${esc(errTxt(e))}</p>`; return; } }
+    catch(e){ if(e&&e.aborted) return; if(!out.length&&my===sTok){ box.innerHTML=retryBox(errMsg(e)); return; } }
   }
   if(sCtl&&my===sTok) sCtl=null;
   if(my!==sTok||!$('#sres')) return;
@@ -5811,7 +5818,7 @@ async function runSearch(q,fill){
     if(f==='all'){ ['album','artist','playlist','podcast'].forEach(kd=>{ const l=ents.filter(e=>e.kind===kd); if(l.length) html+=`<div class="sres-h">${ENT_HEAD[kd]}</div>`+entCards(l); }); }
     else html+=entCards(ents);
   }
-  $('#sres').innerHTML=html?`<div class="sh"><h3>Kết quả cho “${esc(q)}”</h3></div>`+html:'<p class="empty">Không tìm thấy kết quả. Thử từ khoá khác hoặc dán link YouTube.</p>';
+  $('#sres').innerHTML=html?`<div class="sh"><h3>Kết quả cho “${esc(q)}”</h3></div>`+html:retryBox('Không tìm thấy kết quả. Thử từ khoá khác, dán link YouTube, hoặc thử lại nếu máy chủ nhạc đang lỗi.');
   markNow();
 }
 pages.ybrowse=async function(m,x){
@@ -5819,7 +5826,7 @@ pages.ybrowse=async function(m,x){
   m.innerHTML=`<div class="sh" style="margin-bottom:10px">${back}</div><p class="empty">Đang tải…</p>`;
   const bk=()=>{ const b=$('#ybBack'); if(b) b.onclick=()=>go('search',lastQ); }; bk();
   let r; try{ r=await api('/api/yt/browse?id='+encodeURIComponent(x.id)+'&kind='+encodeURIComponent(x.kind)); }
-  catch(e){ m.innerHTML=`<div class="sh" style="margin-bottom:10px">${back}</div><p class="empty">${esc(errTxt(e))}</p>`; bk(); return; }
+  catch(e){ m.innerHTML=`<div class="sh" style="margin-bottom:10px">${back}</div><p class="empty">${esc(errMsg(e))}</p>`; bk(); return; }
   const tr=(r&&r.tracks)||[], title=(r&&r.title)||x.title;
   const isAlb=x.kind==='album'; if(isAlb) tr.forEach(t=>{ if(t.src==='yt') t.alb=title; });
   m.innerHTML=`<div class="sh" style="margin-bottom:10px">${back}</div>`+hero(title,(r&&r.sub)||ENT_LBL[x.kind]||'',tr)+(isAlb?'<p id="albVs" style="margin:2px 0 12px;font-size:13px;opacity:.75"></p>':'')+tracksHtml(tr,false,title); bk(); markNow();
@@ -8155,4 +8162,3 @@ async function start(u,offlineBoot,resume){
 </script>
 </body>
 </html>
-	
